@@ -1,0 +1,50 @@
+GX Studio 0.6.2 - correction de l'analyse des plantages
+=======================================================
+
+Probleme signale
+  Tutoriel, Ex19 (overscan) : F5 arrete le programme tout de suite avec
+  "Pile videe : SP = &BFF2, au-dessus du sommet de la pile (&4000)",
+  et le rapport montre des lignes sans rapport (splash_data.asm:74).
+  Le programme n'a aucun defaut : il tourne normalement sans la detection.
+
+Cause
+  1. Les gardes etaient envoyees des la connexion du debogueur, pendant
+     que le BASIC tournait encore ; comme les ROM comptent comme du code,
+     elles s'armaient aussitot. La pile du BASIC et du firmware est en
+     &BFxx : en dehors de la zone VPTR..STACK_TOP des que STACK_TOP n'est
+     pas proche de &C000. Ex19 met sa pile en &4000 (l'ecran overscan
+     occupe &4000-&BFFF) : alerte certaine, a chaque lancement.
+     De plus cpc_start appelle le firmware (load_extras) avant ld sp,STACK_TOP.
+  2. Le rapport attribuait aux lignes du programme des adresses executees
+     dans la ROM basse (&0000-&3FFF), aux memes adresses que le code.
+
+Correction
+  Caprice32 (correctif 0.6.2, src/z80.cpp, src/gxdebug.cpp) :
+  - la garde de pile ne s'active qu'une fois la pile du programme installee
+    (SP vu dans sa zone hors firmware) ; le firmware (ROM ouvertes,
+    &B900-&BFFF) garde le droit d'utiliser sa propre pile ;
+  - historique : on note si chaque instruction tournait en ROM ;
+    nouvelle commande "histrom [n]".
+  GX Studio :
+  - CrashAnalyzer : sur CPC, "guard arm CPC_START" (armement a l'entree du
+    programme) ; les adresses executees en ROM sont ecartees des
+    "dernieres lignes" et de la recherche de la ligne en cause ;
+  - StudioApp : avec un Caprice32 encore en correctif 0.6.1, la garde de
+    pile est coupee (message dans la console) au lieu de donner une
+    fausse alerte.
+
+Verifie
+  - Ex19 : plus d'arret, 3 lancements sur 3 (gardes armees, SP = &3FFC).
+  - Vrais defauts toujours detectes : POP de trop dans la boucle d'Ex19
+    -> crash:sp SP=&4002 ; recursion sans fin -> crash:sp SP=&3648.
+
+A faire
+  Relancer construire-outils.sh -d (Linux / macOS) ou construire-outils.bat
+  (Windows) pour recompiler Caprice32 avec le correctif 0.6.2.
+
+Repris de la version 0.6.1 avec pack d'installation (8 novembre 2026)
+  - pack/ : fabriquer-pack.sh / .bat, installateurs installer.sh / .bat
+    (detail : CHANGEMENTS-0.6.1.txt, "AJOUT DU 8 NOVEMBRE 2026").
+    Le correctif de Caprice32 ayant change, une mise a jour par le pack
+    reconstruit Caprice32 toute seule.
+  - Lancement des projets CPC sous Windows (Emulator.argWindows).

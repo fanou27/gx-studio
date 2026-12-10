@@ -1,0 +1,62 @@
+GX Studio 0.11.4 - editeur d'images, commande avant la compilation
+==================================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : dans « Meurtre au Louvre », les 28 salles etaient dessinees par
+un programme Python. Pour qu'un graphiste (TITAN, Eric Cubizolle) puisse les
+retoucher, et pour ajouter facilement des salles et des passages, chaque
+salle est devenue une image PNG et le plan du musee un fichier texte
+(assets/salles). Il fallait que le studio sache les dessiner, et qu'il
+lance l'outil du jeu qui les transforme en donnees avant de compiler.
+
+NOUVEAU : editeur d'images (ui/ImageEditor.java)
+  - Les PNG du projet s'ouvrent dans un editeur (avant : un apercu).
+  - 16 encres au plus ; la palette est celle de l'image (couleurs du CPC+,
+    4096, choisies avec trois curseurs rouge / vert / bleu de 0 a 15).
+  - Outils : crayon, ligne, rectangle, rectangle plein, remplissage,
+    pipette ; clic gauche / droit = encre de gauche / de droite ;
+    annuler / refaire (Ctrl+Z, Ctrl+Y), zoom, grille.
+  - Les points du mode 0 sont affiches deux fois plus larges que hauts.
+  - Enregistrement en PNG a couleurs indexees : le numero de couleur est le
+    numero d'encre (un jeu peut s'en servir tel quel). Une image en couleurs
+    vraies est convertie (16 couleurs au plus, encres dans l'ordre
+    d'apparition) ; au-dela de 16 couleurs elle reste en lecture seule.
+  - Repere : une image transparente posee par-dessus, jamais enregistree,
+    cherchee dans dossier/repere/nom.png puis dossier/repere.png. Meurtre au
+    Louvre y met la grille du sol, les obstacles et les portes de chaque
+    salle. Les fichiers des dossiers « repere » ne s'affichent pas dans
+    l'arborescence.
+  - « Ouvrir avec... » : l'image s'ouvre dans un autre logiciel de dessin
+    (choisi avec « Logiciel... », reglage editeur_images ; sinon celui du
+    systeme). Elle est relue des qu'elle change sur le disque.
+  - Les images de assets/images restent converties comme avant a la
+    compilation (encre la plus proche de la palette de l'ecran).
+
+NOUVEAU : commande avant la compilation (projet.gxs : avant_compilation=)
+  - Lancee depuis le dossier du projet avant chaque compilation (bouton
+    Compiler, Lancer, et gxstudio.sh build). {java} est remplace par le java
+    qui fait tourner le studio (un JDK : il sait lancer un .java directement).
+    Exemple : avant_compilation={java} outils/GenSalles.java
+  - Sa sortie s'affiche dans la console. Ses lignes « fichier:ligne: texte »
+    vont dans Problemes (double-clic : on va a la ligne) ; « erreur » dans
+    le texte en fait une erreur. Code de retour different de 0 : la
+    compilation s'arrete.
+  - Sans cette ligne, rien ne change : aucun projet existant n'est touche.
+
+NOUVEAU : les autres dossiers de assets/
+  - Un dossier de assets/ que le studio ne connait pas (ex. assets/salles)
+    s'affiche en tete de l'arborescence, « Ressources du jeu : nom », avec
+    ses .png et ses .txt.
+
+CORRIGE : accents dans l'editeur de texte
+  - Un fichier valide en UTF-8 qui contient des accents (sources C, textes)
+    est lu et reenregistre en UTF-8 ; avant, il etait lu en ISO-8859-1 :
+    accents mal affiches, et un accent tape cassait le fichier. Les autres
+    fichiers restent en ISO-8859-1 comme avant ; un .txt sans accent est en
+    UTF-8.
+
+Fichiers : ui/ImageEditor.java (nouveau, remplace ui/ImageViewer.java,
+supprime), build/Builder.java, model/Project.java, build/Settings.java,
+ui/StudioApp.java, ui/AsmEditor.java ; version 0.11.4 dans pom.xml,
+StudioApp.java (A propos), LISEZMOI.txt, INSTALLATION.txt,
+tools/banc-essai. La documentation PDF reste celle de la 0.11.1.

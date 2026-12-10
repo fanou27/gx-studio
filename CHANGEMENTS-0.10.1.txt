@@ -1,0 +1,29 @@
+GX Studio 0.10.1 - assistant IA : corrections apres les premiers essais reels
+============================================================================
+
+CORRIGE : faux avertissement sur les types de la bibliotheque
+  « gdk_actor_t : ce nom n'existe pas dans la bibliotheque » : les types
+  definis sur plusieurs lignes (typedef struct { ... } nom;) n'etaient pas
+  connus du controle. Tout identificateur ecrit dans un en-tete de lib/
+  ou de build/ est maintenant reconnu (types, champs, enumerations).
+  Les essais ne portaient que sur exemples/, qui n'utilise pas l'API gdk :
+  ils couvrent maintenant aussi les cinq modeles de jeux (26 sources).
+
+NOUVEAU : les structures sont jointes a la question
+  Quand la question, le code joint ou une fonction detaillee nomme une
+  structure de la bibliotheque (gdk_actor_t, gdk_obj_t...), elle est
+  jointe avec ses champs et ses commentaires. Les autres sont citees.
+
+AMELIORE : choix de l'extrait de la bibliotheque
+  Les mots trop generaux de la question (« ligne », « fonction »,
+  « explique »...) ne designent plus d'entree : « explique ligne par
+  ligne » ne joint plus gx_clear_lines ni les rasters.
+
+AMELIORE : ce que le modele sait du code joint
+  La consigne precise que le passage selectionne et le fichier joints
+  sont le code du projet (ses fonctions existent, meme hors de la
+  bibliotheque) et qu'une explication ne reecrit pas le passage.
+
+AMELIORE : la conversation indique ce qui est parti
+  « Vous [+ selection : 9 lignes] » : on voit tout de suite si la
+  selection etait incomplete.

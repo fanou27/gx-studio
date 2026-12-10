@@ -1,0 +1,21 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; la grille magnetique d'Apollon coulisse : bip du lecteur, puis glissement
+canal 1
+vitesse 0
+TONE C 60
+VOL C 12
+PAUSE 1500
+TONE C 45
+PAUSE 1500
+VOL C 0
+LOAD 7 24
+TONE C 0
+NOISE 12
+VOL C 9
+PAUSE 4000
+VOL C 8
+PAUSE 4000
+VOL C 6
+PAUSE 4000
+VOL C 0
+LOAD 7 56

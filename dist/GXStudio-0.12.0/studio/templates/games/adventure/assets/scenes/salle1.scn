@@ -1,0 +1,9 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type adventure
+carte salle1
+objet joueur 100 110
+objet chose 420 120 nom="CLE" texte="UNE PETITE CLE DOREE, SOUS LE TAPIS." image=cle
+zone marche 0 100 640 60
+zone regard 128 24 128 16 nom="FENETRE" texte="DEHORS, IL PLEUT SUR LE JARDIN."
+zone regard 320 32 128 8 nom="TABLEAU" texte="UN PORTRAIT DE LA GRAND-MERE DE LEA."
+zone sortie 512 32 64 56 scene=salle2 x=100 y=112 besoin="CLE"

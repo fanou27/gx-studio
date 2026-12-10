@@ -15,6 +15,9 @@ dma_init:
         ld hl,dma_lists
         ld de,DMA_RAM
         ld bc,DMA_LISTS_SIZE
+        ld a,b                          ; projet sans aucun son : LDIR avec BC = 0
+        or c                            ; copierait 64 Ko et effacerait tout
+        ret z
         ldir
         ret
 
@@ -48,21 +51,33 @@ dma_play:
         ld (hl),b
         pop af
         call dma_bit
-        ld hl,dma_en
+        ld hl,ASIC_DCSR                 ; canaux qui tournent VRAIMENT (lus dans l'ASIC)
         or (hl)
+        and 7
+        ld (dma_en),a
+        or #70                          ; + efface les interruptions DMA en attente
         ld (hl),a
-        ld (ASIC_DCSR),a
         ret
 
 ; dma_stop : A = canal  (B et HL preserves)
+; Le DCSR est relu dans l'ASIC (bits 0-2 = canaux en marche) au lieu de la copie
+; dma_en : un son fini (STOP) a remis son bit a 0 tout seul. Avec la copie, le
+; bit restait a 1 et la reecriture du DCSR pour un autre son RELANCAIT le canal
+; termine juste apres son STOP : il lisait alors la suite de la RAM comme des
+; instructions DMA (jusqu'a la pile), finissait par tomber sur un mot « INT »
+; et l'interruption DMA, jamais acquittee par le gestionnaire raster, revenait
+; sans fin : jeu fige (0.8.5). Ecrire 1 dans les bits 4-6 efface ces
+; interruptions, au cas ou.
 dma_stop:
         call dma_bit
         cpl
         push hl
-        ld hl,dma_en
+        ld hl,ASIC_DCSR
         and (hl)
+        and 7
+        ld (dma_en),a
+        or #70
         ld (hl),a
-        ld (ASIC_DCSR),a
         pop hl
         ret
 
@@ -70,6 +85,7 @@ dma_stop:
 dma_stop_all:
         xor a
         ld (dma_en),a
+        ld a,#70                        ; canaux coupes, interruptions DMA effacees
         ld (ASIC_DCSR),a
         ld a,8
         ld c,0

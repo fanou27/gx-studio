@@ -1,0 +1,28 @@
+GX Studio 0.10.2 - assistant IA : suite des essais reels
+=======================================================
+
+CORRIGE : faux avertissement sur les noms de sons
+  « SON_SAUT : ce nom n'existe pas dans la bibliotheque » : GX_SOUND(NOM)
+  colle NOM a _CH, _OFS et _SPEED, et seuls ces trois noms sont dans
+  build/gen.h. Un nom de son du projet est maintenant reconnu ; un son
+  qui n'existe pas reste signale.
+  Les essais creaient les modeles de jeux sans leurs ressources : ils
+  generent maintenant build/gen.h avant le controle.
+
+NOUVEAU : choisir le bloc de code
+  Un modele repond souvent avec plusieurs blocs (le code, puis des
+  « variables a ajouter », puis un exemple). « Inserer le code » prenait
+  le dernier, rarement le bon. Une liste apparait a gauche du bouton
+  quand la reponse a plusieurs blocs ; le plus long est propose.
+
+NOUVEAU : le code insere prend le retrait de la ligne
+  Les modeles rendent souvent le bloc colle a gauche. Le retrait commun
+  du bloc est retire et remplace par celui de la ligne ou il arrive.
+
+Tutoriel « Mon premier jeu de plateau avec l'assistant IA »
+  L'etape 4 (une vie toutes les 3 gemmes) est reecrite autour d'une
+  vraie reponse de qwen2.5-coder 14B : ce qu'on garde, ce qu'on corrige
+  (accolades, son joue a chaque gemme), ce qu'on refuse (lives et hud()
+  redefinis). La version retenue passe le controle de syntaxe et de
+  types de gcc ; elle n'a pas ete compilee par SDCC ici.
+  Mode --snapshot : action @aiinsert.

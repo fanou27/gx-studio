@@ -1,0 +1,69 @@
+GX Studio 0.8.1 - plein ecran, menu F12, manettes USB, emulateur seul
+====================================================================
+
+CORRIGE
+  - Manette : le tir 1 et le tir 2 etaient inverses dans l'emulateur integre
+    (Ctrl envoyait le tir 2, que la plupart des jeux ignorent : « la manette
+    ne marche pas »). Remis comme dans Caprice32 et dans la bibliotheque du
+    studio : ligne 9 bit 4 = tir 1, bit 5 = tir 2 (Keyboard.java).
+  - Fenetre de l'emulateur : les boutons et cases de la barre ne prennent
+    plus jamais le clavier (setFocusTraversable(false)) ; toutes les touches
+    vont au CPC. Une touche ne peut plus cocher « Vitesse max » par erreur.
+  - Installateurs (0.8.0) : « rasm -v » rend le code 7 ; le rasm fourni
+    etait pris pour absent. On cherche maintenant sa banniere (deja dans le
+    pack 0.8.0 livre).
+  - Menu Construire : « Compiler et lancer » (et non plus « dans Caprice32 »).
+
+NOUVEAU
+  F11 (fenetre de l'emulateur) : plein ecran / retour a la fenetre. La barre
+    et l'etat sont caches, le pointeur aussi ; Echap reste la touche ESC du
+    CPC. Le pas a pas de la fenetre passe sur F7 (dans le studio : F11, comme
+    avant).
+  F12 : menu a l'ecran (EmuOsd.java), aussi en plein ecran, au clavier ou a
+    la souris ; l'emulation est figee pendant le menu :
+      Reprendre ; Charger une disquette ou une cartouche (liste des dossiers
+      et des .dsk / .cpr, Retour arriere = dossier parent, une lettre = aller
+      au nom) ; Lancer un programme de la disquette (catalogue AMSDOS lu par
+      DskCatalog.java : RUN"NOM de chaque fichier, le plus probable
+      preselectionne, ou |CPM ; la machine redemarre) ; Machine (464, 664,
+      6128, 6128+ avec la derniere cartouche) ; Reinitialiser ; Plein ecran ;
+      Fleches = manette ; Manettes USB ; Son ; Vitesse max ; Capture d'ecran
+      (Documents/GXStudio-captures) ; Quitter.
+    Une disquette sur un CPC+ ou un 464 fait passer en CPC 6128 ; une
+    cartouche, en 6128+. Le bouton « Disquette... » accepte aussi les .cpr.
+  Manettes USB (Gamepad.java), 2 au plus : manette 1 et manette 2 du CPC
+    (lignes 9 et 6). Croix ou stick gauche ; boutons 1 et 3 = tir 1,
+    boutons 2 et 4 = tir 2. Reconnues a chaud (branchees pendant le jeu).
+      Linux   : /dev/input/js0 et js1 lus directement (rien a installer).
+      Windows : outils\manette\manette.exe (pack/manette/manette.c, winmm,
+                compile par pack/manette/compiler-manette.sh avec MinGW).
+  Emulateur seul, independant du projet ouvert :
+    - studio : Construire ou Outils > Emulateur seul (sans projet)...
+      (Ctrl+F5) : une fenetre a part (CPC 6128, menu F12 ouvert sur les
+      fichiers), la fenetre du projet (F5) peut rester a cote ;
+    - lancer-gxstudio.sh emu [FICHIER] [464|664|6128] (Windows : .bat,
+      sans fenetre de commandes) : une disquette est lancee par RUN"NOM ;
+    - raccourci « GX Studio - Emulateur » cree par les installateurs (menu
+      des applications sous Linux, Bureau sous Windows ; on peut y deposer
+      un .dsk ou un .cpr).
+    Si on charge un autre programme par F12 dans la fenetre d'un projet, le
+    debogueur du studio n'y est plus relie (message dans la console ; F5
+    rouvre le projet).
+
+VERIFIE (Linux, ecran virtuel, clavier et souris pilotes par un robot)
+  Ctrl lance Super Nino Jump (tir 1) ; F11 aller-retour ; F12 : cartouche
+  chargee depuis la liste des fichiers, disquette Boulder Dash : catalogue
+  lu, RUN"BOULDER.BAS preselectionne, le jeu se charge ; passage en CPC 464
+  (BASIC 1.0) ; manette simulee (evenements js du noyau) : bouton 0 = tir 1,
+  bouton 1 = tir 2, stick = directions, relachement ; lancement F5 d'un
+  projet GX4000 inchange ; commande emu. manette.exe demarre sous Wine (sans
+  manette branchee). Pas essaye : une vraie manette sous Windows.
+
+FICHIERS
+  nouveaux : emu/EmuOsd.java, emu/Gamepad.java, emu/DskCatalog.java,
+             pack/manette/ (manette.c, manette.exe, compiler-manette.sh),
+             doc/img/emu_menu.png, CHANGEMENTS-0.8.1.txt
+  modifies : emu/Keyboard.java, EmuWindow.java, EmuSession.java,
+             ui/StudioApp.java, ui/DebugPanel.java, Cli.java, gxstudio.bat,
+             pack/fabriquer-pack.sh / .ps1, pack/modele/installer.sh / .bat /
+             LISEZMOI.txt, doc (1.5, 4.0), LISEZMOI.txt, INSTALLATION.txt, pom.xml

@@ -1,0 +1,81 @@
+GX Studio 0.10.0 - assistant IA (modele local ou service en ligne)
+==================================================================
+
+NOUVEAU : l'onglet « Assistant IA » (Outils > Assistant IA, Ctrl+Maj+A)
+  Une question sur le code, la bibliotheque ou la machine, posee a un
+  modele de langage. La selection ou le fichier affiche peuvent etre
+  joints ; la reponse s'affiche au fil de l'eau ; « Inserer le code »
+  remplace la selection de l'editeur par le code propose (Ctrl+Z l'annule).
+  L'assistant indique au modele le langage du fichier (C ou assembleur) et
+  la machine visee par le projet.
+
+  Trois fournisseurs, au choix (Outils > Reglages de l'assistant IA) :
+    - Ollama : modele local, sur cette machine ou une autre du reseau.
+      Rien ne sort du reseau. Adresse et taille du contexte reglables.
+    - Claude : API d'Anthropic. Il faut une cle d'API, creee dans la
+      Claude Console. L'identifiant et le mot de passe du site claude.ai
+      ne servent pas ici, et l'usage de l'API est facture a part de
+      l'abonnement claude.ai.
+    - API compatible OpenAI : OpenAI, Mistral, et les serveurs locaux
+      LM Studio, llama.cpp, Open WebUI... (adresse de l'API + cle).
+  Le modele se choisit dans l'onglet, parmi ceux que le service propose ;
+  le dernier choisi est retenu pour chaque fournisseur.
+
+  Cles d'API : rangees dans ~/.gxstudio/cles-ia.properties, a part des
+  autres reglages, en lecture pour l'utilisateur seul (rw-------). Champ
+  vide : variables d'environnement ANTHROPIC_API_KEY et OPENAI_API_KEY.
+  Service en ligne : le studio demande confirmation au premier envoi de
+  chaque session (la question et le code joint quittent la machine).
+
+NOUVEAU : deux garde-fous contre les fonctions inventees
+  Aucun modele ne connait gx.h ni les routines de lib/. A partir des
+  symboles de la completion (SymbolIndex) :
+    1. « Joindre la bibliotheque » (coche par defaut) ajoute a la question
+       la vraie documentation des entrees qu'elle nomme ou evoque (une
+       centaine de mots francais reconnus : lutin, manette, son, score...),
+       puis ce que le code joint utilise, puis les signatures du reste,
+       dans la limite d'un quart du contexte ;
+    2. la reponse est relue : en C, tout nom au prefixe de la bibliotheque
+       (gx_, GX_, JOY_...) qui n'existe pas, ou seulement sur l'autre
+       famille de machines ; en assembleur, toute cible de CALL inconnue
+       de lib/, du projet et de la reponse. « Corriger avec la
+       bibliotheque » renvoie la liste au modele.
+  Limite : seuls les noms sont controles, pas les parametres, les
+  registres ni la logique.
+
+Code
+  fr.gxstudio.ai : AiClient (interface), HttpAi, OllamaClient,
+  ClaudeClient, OpenAiClient, Json. Aucune dependance : java.net.http.
+  fr.gxstudio.ui : AssistantPane (l'onglet), AiContext (les garde-fous),
+  SymbolIndex.asmLabels (toutes les etiquettes du projet).
+  build.Settings : fournisseur, adresses, modeles, cles.
+  Mode --snapshot : actions @ai:question, @aifix, @aiset:nom.
+
+Essais (tools/essais-ia/, sans reseau ni cle)
+  faux_serveur.py + EssaiClients : 25 verifications des trois protocoles
+  (modeles, reponse en continu, erreurs, arret en cours de generation).
+  EssaiBibliotheque : les 26 sources de exemples/ ne declenchent aucun
+  avertissement ; les fonctions inventees sont signalees.
+  Non essaye : les vrais services en ligne (pas de cle a disposition).
+  ClaudeClient et OpenAiClient suivent le format publie de ces API.
+
+Documentation
+  doc/Assistant_IA_GXStudio.pdf (Aide > Fiche : assistant IA).
+  doc/Tutoriel_plateau_assistant_IA.pdf (Aide > Tutoriel : mon premier
+  jeu de plateau avec l'assistant IA) : a partir du modele « Ecran fixe
+  (plateau, labyrinthe) », trois exemples (se faire expliquer slide(),
+  gagner une vie toutes les 3 gemmes, une pause ou le modele invente
+  deux fonctions) et quatre exercices. Les deux modifications du
+  tutoriel passent le controle de syntaxe et de types de gcc avec les
+  en-tetes du projet ; elles n'ont pas ete compilees par SDCC ni
+  essayees dans l'emulateur (SDCC absent de la machine de redaction).
+  Sources des deux documents : doc/sources-assistant-ia/.
+  La documentation generale et le tutoriel casse-brique ne sont pas
+  modifies (ils restent a la version 0.9.0).
+
+Extrait de la bibliotheque joint a la question (suite des essais sur un
+modele de jeu, ou gx.h et gdk.h font une centaine de symboles)
+  Toutes les fonctions ont au moins leur signature (avec leur resume si
+  la place le permet) ; variables et constantes : leurs noms ; sons du
+  projet : leur nom pour GX_SOUND, sans les trois constantes de chacun.
+  Mode --snapshot : action @select:debut:fin.

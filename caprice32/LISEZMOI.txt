@@ -1,6 +1,13 @@
 Caprice32 pour GX Studio : correctif de fidelite CPC+ / GX4000 et debogueur
 =========================================================================
-(version GX Studio 0.5.2, correctif 0.5.2)
+(version GX Studio 0.9.0, correctif 0.6.2 : inchange)
+
+Depuis GX Studio 0.8, l'emulateur est integre au studio (portage Java de ce
+Caprice32 corrige, toutes ses corrections comprises) : Caprice32 n'est plus
+necessaire ni installe par le pack. Ce correctif ne sert plus qu'a
+construire un Caprice32 de comparaison : ./construire-outils.sh -d -c
+(Windows : construire-outils.bat -c), puis Outils > Reglages, decocher
+"Emulateur integre" et indiquer cap32.
 
 Le Caprice32 d'origine differe de la vraie console sur trois points qui
 genent les jeux CPC+ / GX4000 (verifies sur une vraie GX4000) :
@@ -36,7 +43,8 @@ Ajouts de la version 0.4 :
        bp add <adr> | bp del <adr> | bp clear | bp list
        shot <fichier.png> | key <ligne> <bit> <0|1> | quit
        prof on | prof off | prof clear | prof save <fichier>   (0.5.1)
-   Evenement a chaque arret : "STOP <bp|step|pause|watch> PC=xxxx" puis
+       hist | jumps | dis | rom | guard | histrom ...           (0.6.1-0.6.2, voir 13-16)
+   Evenement a chaque arret : "STOP <bp|step|pause|watch|crash:...> PC=xxxx" puis
    une ligne "REGS PC=... SP=... AF=...". Sans l'option, rien ne change.
 
 Ajouts de la version 0.4.1 (mis au jour par l'adaptation Sorcery GX, son DMA) :
@@ -70,6 +78,48 @@ Ajout du correctif 0.5.2 :
     precedent ne se compilait que sous Linux et macOS. Rien ne change pour
     Linux.
 
+Ajout du correctif 0.6.1 (analyse des plantages) :
+
+13. Historique d'execution (src/z80.cpp) : avant chaque instruction,
+    Caprice32 note son adresse (les 4096 dernieres) et, si ce n'est pas la
+    suivante en memoire, le saut (les 512 derniers : JP, CALL, RET,
+    interruptions). Commandes "hist [n]" et "jumps [n]". Cout : quelques
+    operations par instruction, invisible a l'utilisation.
+14. Gardes de plantage (src/z80.cpp, commande "guard") : GX Studio donne au
+    lancement les zones ou le code du jeu a le droit de tourner (avec, sur
+    cartouche, la page qui doit etre visible en &C000), la zone de la pile
+    et les cas a surveiller. Avant chaque instruction, Caprice32 verifie :
+      - le PC est dans une zone de code (sinon : "crash:pc") ;
+        sur CPC, les ROM ouvertes (firmware, BASIC, AMSDOS), &0000-&003F et
+        &B900-&BFFF comptent comme du code ;
+      - SP reste dans sa zone quand les interruptions sont permises
+        (sinon : "crash:sp" ; sous DI, les routines rapides deplacent SP) ;
+      - pas de HALT avec les interruptions coupees ("crash:halt") ;
+      - pas de retour en &0000 ("crash:reset" : pointeur nul, pile vide).
+    Les gardes s'arment quand le programme entre dans son code (pas pendant
+    le demarrage du BASIC ou du firmware) et se coupent apres un plantage.
+    L'instruction fautive ne s'execute pas : l'etat est celui du plantage.
+       guard code <lo-hi[:page]> ... | guard rom <0|1> | guard sp <lo> <hi>
+       guard halt <0|1> | guard reset <0|1> | guard arm [adr] | guard off
+       guard state   -> GUARD 0|1|2 (coupees, en attente du programme, armees)
+    Evenement : "STOP crash:pc|crash:sp|crash:halt|crash:reset PC=xxxx".
+15. "dis <adr> [n]" (desassemblage) et "rom" (ROM ouvertes et page de
+    cartouche visible en &C000) pour le rapport d'analyse.
+
+Ajout du correctif 0.6.2 (fausse alerte de pile) :
+
+16. Garde de pile (src/z80.cpp) : la verification de SP ne commence que
+    lorsque SP est entre une fois dans sa zone en dehors du firmware (le
+    programme a installe sa pile), et le code du firmware (ROM ouvertes,
+    &B900-&BFFF) peut utiliser une autre pile. Avant, une pile de programme
+    loin de &C000 (overscan : STACK_TOP = &4000) declenchait "crash:sp" des
+    le lancement, pendant que le BASIC tournait encore avec sa pile en &BFxx.
+    "guard arm" remet ce suivi a zero.
+    Nouvelle commande "histrom [n]" -> "HISTROM 0101..." : pour chaque
+    adresse de "hist" (meme ordre), 1 si elle a ete executee dans une ROM
+    ouverte. Le rapport ne confond plus le firmware (&0000-&3FFF) avec les
+    lignes du programme placees aux memes adresses.
+
 Installation automatique (recommandee) :
 
     Linux / macOS : ./construire-outils.sh -d        (dans le dossier de GX Studio)
@@ -89,7 +139,7 @@ Installation a la main (Linux) :
     git apply /chemin/vers/gxstudio-caprice32.patch
     make -j4
 
-Mise a jour depuis un correctif precedent (0.3, 0.4 ou 0.4.2, deja applique) :
+Mise a jour depuis un correctif precedent (0.3 a 0.5.2, deja applique) :
 
     cd caprice32
     git checkout -- src           # retire l'ancien correctif

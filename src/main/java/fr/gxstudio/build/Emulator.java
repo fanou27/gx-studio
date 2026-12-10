@@ -41,9 +41,20 @@ public class Emulator {
         Path sym = p.build().resolve("caprice.sym");
         if (Files.exists(sym)) c.addAll(List.of("-s", sym.toAbsolutePath().toString()));
         for (String o : s.capriceOptions.trim().split("\\s+")) if (!o.isBlank()) c.add(o);
-        if (!p.target.plus) c.addAll(List.of("-a", "run\"" + p.shortName()));
+        if (!p.target.plus) c.addAll(List.of("-a", argWindows("run\"" + p.runName())));
         c.add(p.output().toAbsolutePath().toString());
         return c;
+    }
+
+    /**
+     * Windows : ProcessBuilder transmet tel quel un argument sans espace. Un " au milieu
+     * (run"EX01) ouvrait alors, pour le decoupage de la ligne de commande de Caprice32, une
+     * zone entre guillemets qui avalait l'argument suivant (le .dsk) : le CPC recevait
+     * runEX01 C:\...\projet.dsk et repondait Syntax error. Ecrit \" , le guillemet est rendu
+     * tel quel. Linux et macOS passent les arguments sans les decouper : rien a changer.
+     */
+    static String argWindows(String a) {
+        return System.getProperty("os.name", "").startsWith("Windows") ? a.replace("\"", "\\\"") : a;
     }
 
     /** Dossier de Caprice32 (lien symbolique resolu), ou null si introuvable. */
@@ -104,6 +115,14 @@ public class Emulator {
                                 + "(section [rom]) ou ajoutez dans Outils > Reglages, options : -O rom.rom_path=/chemin/vers/caprice32/rom");
                 }
             } catch (IOException ignored) { }
+            int code = 0;
+            try { code = pr.waitFor(); } catch (InterruptedException ignored) { }
+            if (code == 0xC0000135 || code == 0xC0000139 || code == 0xC000007B)
+                log.accept("ERREUR : Caprice32 n'a pas pu demarrer (code 0x" + Integer.toHexString(code).toUpperCase()
+                        + ") : une DLL manque a cote de cap32.exe (SDL2.dll, libfreetype...) ou n'est pas la bonne. "
+                        + "Relancer construire-outils.bat, qui les recopie, ou lancer cap32.exe a la main pour voir laquelle.");
+            else if (code != 0 && !pr.isAlive())
+                log.accept("== Caprice32 ferme (code " + code + ")");
             log.accept("== Caprice32 ferme");
         }, "cap32-log");
         t.setDaemon(true);

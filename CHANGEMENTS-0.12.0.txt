@@ -1,0 +1,107 @@
+GX Studio 0.12.0 - jeux d'enquete / aventure isometrique sans programmation
+===========================================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : dans « Meurtre au Louvre », les salles etaient deja des images et
+un plan en texte (0.11.4), mais les enigmes (objets, indices, portes fermees,
+pieges, decors animes, fins) etaient ecrites en C : pour changer l'histoire il
+fallait programmer. Elles sont maintenant dans un fichier texte que le studio
+sait editer avec des formulaires et a la souris, et le moteur qui les joue est
+devenu une bibliotheque du studio. Un nouveau type de projet en profite :
+decors, plans de salles et enigmes peuvent etre faits par des non-programmeurs.
+
+NOUVEAU : type de projet « Enquete / aventure isometrique »
+  - Fichier > Nouveau projet, Modele : « Enquete / aventure isometrique »
+    (ligne de commande : gxstudio new DOSSIER NOM GX4000 64 0 C enquete).
+  - Le projet cree est un jeu complet et jouable de 3 salles (une lampe, une
+    salle noire, deux indices, une cle, une grille, un coffre a code), a
+    transformer en son propre jeu :
+      assets/salles/    les salles (PNG 160 x 144, editeur d'images) et le plan
+                        salles.txt (portes, obstacles, salles noires, textes)
+      assets/enigmes/   l'enquete : enquete.txt (EDITEUR D'ENIGMES)
+      assets/sprites/   le heros (clara_*), les objets (o_*), les decors (x_*)
+      assets/sons/      musiques et bruitages
+      src/main.asm      le plan de la cartouche (pas de code a ecrire)
+  - Avant chaque compilation : avant_compilation={java} lib/aventure/outils/GenJeu.java
+    (GenSalles : salles -> donnees ; GenEnigmes : enquete -> tables du moteur).
+    Leurs erreurs (« enquete.txt:52: erreur : objet inconnu : « cles » »)
+    vont dans Problemes ; double-clic : l'element fautif dans l'editeur.
+
+NOUVEAU : bibliotheque lib/aventure (le moteur d'aventure isometrique)
+  - Le moteur de Meurtre au Louvre, rendu generique : il ne connait aucune
+    enigme. C (aventure.c : regles ; main.c : deroulement ; clara.c, objets.c,
+    panneau.c, sons.c, profils.c), assembleur (moteur.asm : ecran partage mode 0
+    / mode 1 par rasters, decompression des salles, texte UTF-8 ; sauve.asm :
+    sauvegarde PicoGX), police 8 x 12 avec accents, textes de l'interface, et
+    les outils GenJeu / GenSalles / GenEnigmes (Java, un fichier chacun).
+  - Projet > Mettre a jour la bibliotheque remplace aussi lib/aventure (seulement
+    dans les projets qui en ont une).
+  - Le compilateur C lit lib/aventure/*.c (comme lib/gdk) et ajoute -I lib/aventure.
+  - Ce que sait le moteur : grille 8 x 8 par salle, 63 salles, portes, salles
+    noires (objet lampe), monte-charge a etages ; 14 objets, inventaire de 4 ;
+    8 indices et carnet d'enquete ; 32 drapeaux ; regles « quand / si / alors » :
+      quand  tir2 [zone], sortie N2, position zone, heure MM, periode N
+      si     [non] drapeau, indice, main, possede, clignotant, pousse
+      alors  message, indice, drapeau, efface, apparait, consomme, son,
+             penalite, va, place, bloque, noir, attente, etage, code, victoire,
+             defaite
+    obstacles et decors animes (sprites) conditionnels, encres qui changent,
+    clavier a code, horloge (duree, 3 difficultes), score, tableau des scores.
+  - Cout : environ 11 Ko de code en page 2 + les tables de l'enquete ; a chaque
+    image, seules les regles « position » et « periode » de la salle courante
+    sont lues.
+
+NOUVEAU : editeur d'enigmes (ui/EnigmesEditor.java)
+  - S'ouvre par un double-clic sur assets/enigmes/enquete.txt, ou Projet >
+    Editeur d'enigmes (Ctrl+E). L'arborescence l'appelle « Enigmes ».
+  - A gauche : reglages du jeu, fins, drapeaux, objets, indices, regles,
+    obstacles, decors animes, encres ; filtre par salle.
+  - Au milieu : l'image de la salle, avec son repere (grille, obstacles,
+    portes), les zones des regles (bleu : Tir 2, orange : pieges), les portes
+    des regles, les objets a leur place de depart, les decors animes (avec leur
+    sprite), le depart du heros. On dessine une zone a la souris, on place un
+    objet, un decor ou un point d'arrivee d'un clic ; un clic sur une zone, un
+    decor ou un obstacle le choisit. Coordonnees au sol sous la souris.
+  - A droite : le formulaire de l'element. Listes deroulantes pour les salles,
+    les portes de la salle, les drapeaux, objets, indices, sons et sprites du
+    projet ; conditions (« non » d'une case a cocher) et actions ajoutees,
+    retirees, remontees ; textes avec le compte des lignes et des caracteres
+    (rouge au-dela de 2 x 40) ; renommer un objet, un drapeau ou un indice
+    renomme aussi les regles qui le citent ; « Utilise par » pour un indice.
+  - Nouveau (regle Tir 2, porte, piege, heure, periode ; indice, objet,
+    drapeau, decor, obstacle, encre), Dupliquer, Supprimer, ▲ ▼ (l'ordre compte :
+    pour Tir 2 et les pieges, la premiere regle qui convient agit).
+  - Verifier : enregistre et lance GenEnigmes ; « L'enquete est correcte » ou
+    la liste des erreurs (double-clic : l'element).
+  - Texte : le fichier tel quel, pour qui prefere l'ecrire.
+  - Le fichier est reecrit sans rien perdre : commentaires, ordre et lignes non
+    touchees restent tels quels (model/Enquete.java ; essai : les enquetes de
+    Meurtre au Louvre et du pack chateau, relues et reecrites, sont identiques
+    a l'octet pres).
+
+Pack d'installation et JRE
+  - Les outils des jeux d'enquete (GenJeu, GenSalles, GenEnigmes) sont compiles
+    par build.sh / build.bat dans lib/aventure/outils/gen-aventure.jar : les
+    projets les lancent par « {java} -cp lib/aventure/outils/gen-aventure.jar
+    GenJeu ». Il le faut : le pack installe un JRE, qui ne sait pas lancer un
+    fichier .java (« Module jdk.compiler not in boot Layer »). Les sources
+    restent a cote (lecture, ou lancement direct avec un JDK). Un projet qui a
+    encore l'ancienne ligne (… GenJeu.java) prend le jar tout seul s'il est la.
+  - pack/fabriquer-pack.sh et .ps1 : les 3 sources de lib/aventure/outils sont
+    la seule exception a la regle « aucun .java dans le pack » (ce sont des
+    outils des jeux, recopies dans chaque projet, pas des sources du studio).
+
+Autres
+  - L'arborescence nomme « Salles (images et plan salles.txt) » et « Enigmes »
+    les dossiers assets/salles et assets/enigmes.
+  - Captures pour la documentation : actions @fire:bouton et @menu:bouton:article
+    du mode --snapshot ; taille de la fenetre : -Dgx.largeur= -Dgx.hauteur=.
+  - Banc d'essai : tools/banc-essai/exemples/enquete_modele.txt (la solution du
+    jeu de depart).
+
+Meurtre au Louvre (etape 8) passe sur ce moteur : src/ ne contient plus que
+main.asm ; la partie de la solution, les pieges et la visite donnent au banc
+d'essai les memes salles, heures et scores qu'avant, image par image.
+
+La documentation PDF reste celle de la 0.11.1 ; le guide des jeux d'enquete
+(principe et tutoriel pas a pas) est a part, avec Meurtre au Louvre.

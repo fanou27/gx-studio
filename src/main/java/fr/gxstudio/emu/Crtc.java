@@ -1,0 +1,955 @@
+/*
+ * GX Studio - emulateur CPC integre : CRTC 6845, moniteur et rendu de l'image.
+ * Portage Java de src/crtc.cpp de Caprice32 ((c) 1997-2004 Ulrich Doewich, GPL v2), avec les
+ * modifications GX Studio (comparaison PRI sur 8 bits, defilement fin du CPC+).
+ * Le CRTC avance d'un caractere (1 us) a chaque appel de cycle() ; les interruptions du Gate
+ * Array (toutes les 52 lignes, VSYNC) sont produites ici, comme dans Caprice32.
+ */
+package fr.gxstudio.emu;
+
+final class Crtc {
+    static final int MAX_SYNC_DEC = 80, MAX_SYNC_INC = 80, MAX_DRAWN = 270;
+    static final int MIN_VHOLD = 250, MAX_VHOLD = 380, MID_VHOLD = 295, MIN_VHOLD_RANGE = 46, MAX_VHOLD_RANGE = 74;
+    /** largeur de l'image produite (48 caracteres de 16 points) */
+    static final int SCR_W = 768, SCR_H = MAX_DRAWN;
+
+    private final Cpc cpc;
+
+    // ---- t_CRTC
+    int requested_addr, next_addr, addr, next_address, scr_base, char_count, line_count, raster_count;
+    int hsw, hsw_count, vsw, vsw_count;
+    int flag_hadhsync, flag_inmonhsync, flag_invsync, flag_invta, flag_newscan, flag_reschar, flag_resframe,
+            flag_resnext, flag_resscan, flag_resvsync, flag_startvta;
+    int last_hend, reg5, r7match, r9match, hstart, hend;
+    int charInstMR, charInstSL;              // 0 NoChar, 1 CharMR1/CharSL1, 2 CharMR2/CharSL2
+    int reg_select;
+    final int[] registers = new int[18];
+    int split_addr, split_sl, sl_count, interrupt_sl;
+    static final int NOCHAR = 0, CHAR1 = 1, CHAR2 = 2;
+
+    // ---- t_VDU
+    int vduScrln, vduScanline, vduFlagDrawing, vduFrameCompleted;
+
+    // ---- flags1 / new_dt
+    int monVSYNC, inHSYNC, DISPTIMG, HDSPTIMG;
+    int NewDISPTIMG, NewHDSPTIMG;
+
+    int LastPreRend;
+    int MinVSync, MaxVSync;
+    int iMonHSPeakPos, iMonHSStartPos, iMonHSEndPos, iMonHSPeakToStart, iMonHSStartToPeak, iMonHSEndToPeak, iMonHSPeakToEnd;
+    int HorzPos, MonHSYNC, MonFreeSync;
+    int HSyncDuration, MinHSync, MaxHSync;
+    int HadP;
+    int PosShift, HorzChar, HorzMax;
+
+    int[] ModeMap;
+    final int[] HorzPix = new int[49];
+    final byte[] RendBuff = new byte[800];
+    int RendWid, RendOut, RendStart, RendPos;     // indices dans HorzPix / RendBuff
+    final int[] MAXlate = new int[0x7400];
+    int preRender;                                // 0 normal, 1 bord, 2 synchro
+    static final int PR_NORMAL = 0, PR_BORDER = 1, PR_SYNC = 2;
+
+    // ---- image : un point par point haute resolution, une ligne par ligne du moniteur
+    final int[] screen = new int[SCR_W * SCR_H];
+    int scrBase, scrPos;                          // indices dans screen
+
+    Crtc(Cpc cpc) { this.cpc = cpc; init(); }
+
+    private int flags1() { return (monVSYNC & 0xFF) | ((inHSYNC & 0xFF) << 8) | ((DISPTIMG & 0xFF) << 16) | ((HDSPTIMG & 0xFF) << 24); }
+
+    void updateSkew() {
+        NewHDSPTIMG |= 0x02;
+        int skew = (registers[8] >> 4) & 3;
+        if (skew == 3) {
+            NewHDSPTIMG &= 0xfd;
+        } else {
+            hstart = skew;
+            hend = hstart + registers[1];
+        }
+        if (cpc.asic.extend_border) hstart++;
+    }
+
+    private void changeMode() {
+        if (flag_hadhsync != 0) {
+            flag_hadhsync = 0;
+            cpc.gaScrMode = cpc.gaRequestedScrMode;
+            ModeMap = MODE_MAPS[cpc.gaScrMode];
+        }
+    }
+
+    private void endVduHsync() {
+        int temp;
+        flag_inmonhsync = 0;
+        iMonHSPeakToEnd = iMonHSPeakPos;
+        if (HadP != 0) {
+            HadP = 0;
+            if (iMonHSPeakPos >= iMonHSStartPos) {
+                temp = iMonHSEndPos - HSyncDuration;
+                if (temp < MonFreeSync) {
+                    if (MonFreeSync != MinHSync) MonFreeSync--;
+                } else if (temp > MonFreeSync) {
+                    if (MonFreeSync != MaxHSync) MonFreeSync++;
+                }
+                temp = iMonHSPeakToEnd - iMonHSEndToPeak;
+                if (temp < 0) {
+                    temp = -temp;
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_INC) temp = MAX_SYNC_INC;
+                    MonHSYNC = MonFreeSync + temp;
+                    if (MonHSYNC > MaxHSync) MonHSYNC = MaxHSync;
+                } else {
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_DEC) temp = MAX_SYNC_DEC;
+                    MonHSYNC = MonFreeSync - temp;
+                    if (MonHSYNC < MinHSync) MonHSYNC = MinHSync;
+                }
+            } else {
+                temp = iMonHSStartToPeak - iMonHSPeakToEnd;
+                if (temp == 0) {
+                    MonHSYNC = MonFreeSync;
+                } else if (temp < 0) {
+                    temp = -temp;
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_INC) temp = MAX_SYNC_INC;
+                    MonHSYNC = MonFreeSync + temp;
+                    if (MonHSYNC > MaxHSync) MonHSYNC = MaxHSync;
+                } else {
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_DEC) temp = MAX_SYNC_DEC;
+                    MonHSYNC = MonFreeSync - temp;
+                    if (MonHSYNC < MinHSync) MonHSYNC = MinHSync;
+                }
+            }
+        }
+        iMonHSEndPos = 0;
+    }
+
+    void matchLineCount() {
+        if (line_count == registers[6]) NewDISPTIMG = 0;
+        if (line_count == registers[7]) {
+            if (last_hend >= 2) {
+                if (r7match == 0) {
+                    flag_resvsync = 0;
+                    if (flag_invsync == 0) {
+                        vsw_count = 0;
+                        flag_invsync = 1;
+                        monVSYNC = 26;
+                        cpc.gaHsCount = 2;
+                    }
+                }
+            }
+            r7match = 1;
+        } else {
+            r7match = 0;
+        }
+    }
+
+    private void reloadAddr() {
+        if (line_count == 0) {
+            NewDISPTIMG = 0xff;
+            addr = next_addr = requested_addr;
+        }
+        matchLineCount();
+    }
+
+    private void restartFrame() {
+        flag_invta = 0; flag_resframe = 0; flag_resscan = 0; flag_reschar = 0;
+        raster_count = 0; scr_base = 0; line_count = 0; sl_count = 0;
+        reloadAddr();
+    }
+
+    /** comparaison PRI sur 9 bits (variable CAP32_PRI_9BITS du Caprice32 du studio) */
+    static boolean pri9 = System.getenv("CAP32_PRI_9BITS") != null;
+
+    private void matchHsw() {
+        if (hsw_count == hsw) {
+            cpc.gaSlCount = (cpc.gaSlCount + 1) & 0xFF;
+            if (cpc.gaSlCount == 52) {
+                if (interrupt_sl == 0) cpc.z80.int_pending = 1;
+                cpc.gaSlCount = 0;
+            }
+            if ((pri9 ? sl_count : (sl_count & 0xFF)) == interrupt_sl && interrupt_sl != 0) {
+                cpc.z80.int_pending = 1;
+                cpc.asic.raster_int_pending = true;
+                cpc.asic.updateDcsr(cpc.asic.readDcsr() | 0x80);
+            }
+            if (cpc.gaHsCount != 0) {
+                cpc.gaHsCount--;
+                if (cpc.gaHsCount == 0) {
+                    if (cpc.gaSlCount >= 32 && interrupt_sl == 0) cpc.z80.int_pending = 1;
+                    cpc.gaSlCount = 0;
+                }
+            }
+            inHSYNC = 0;
+            if (monVSYNC != 0) monVSYNC--;
+            changeMode();
+            if (flag_inmonhsync != 0) endVduHsync();
+        } else {
+            hsw_count = (hsw_count + 1) & 15;
+            if (hsw_count == 3) {
+                flag_inmonhsync = 1;
+                iMonHSStartPos = 0;
+                iMonHSPeakToStart = iMonHSPeakPos;
+                cpc.asic.dmaCycle();
+            } else if (hsw_count == 7) {
+                changeMode();
+                endVduHsync();
+            }
+        }
+    }
+
+    private void charSL() {
+        if (charInstSL == CHAR1) charInstSL = CHAR2;
+        else if (charInstSL == CHAR2) { reg5 = registers[5]; charInstSL = NOCHAR; }
+    }
+
+    private void charMR() {
+        if (charInstMR == CHAR1) {
+            if (raster_count == registers[9] && line_count == registers[4]) {
+                flag_invta = 0;
+                flag_startvta = 1;
+            } else {
+                flag_startvta = 0;
+            }
+            charInstMR = CHAR2;
+        } else if (charInstMR == CHAR2) {
+            if (flag_startvta != 0) {
+                if (line_count == registers[4]) {
+                    if (registers[5] == 0) flag_resnext = 1;
+                }
+            }
+            charInstMR = NOCHAR;
+        }
+    }
+
+    private void frameFinished() {
+        vduFrameCompleted = 1;
+        vduScrln = -(((vduScanline - MIN_VHOLD) + 1) >> 1);
+        vduScanline = 0;
+        vduFlagDrawing = 0;
+    }
+
+    // ---------------------------------------------------------------- pre-rendu (RendBuff)
+    private void putInt(int pos, int v) {
+        RendBuff[pos] = (byte) v; RendBuff[pos + 1] = (byte) (v >> 8);
+        RendBuff[pos + 2] = (byte) (v >> 16); RendBuff[pos + 3] = (byte) (v >> 24);
+    }
+    private void prerenderBorder() {
+        for (int i = 0; i < 4; i++) { putInt(RendPos, 0x10101010); RendPos += 4; }
+    }
+    private void prerenderSync() {
+        for (int i = 0; i < 4; i++) { putInt(RendPos, 0x11111111); RendPos += 4; }
+    }
+    private int ramByte(int videoAddress) {
+        // pbRAM[-1] existe dans Caprice32 (octet avant la RAM) : vaut 0
+        if (videoAddress < 0) return 0;
+        return cpc.mem[videoAddress] & 0xFF;
+    }
+    private void prerenderNormal() {
+        int b = ramByte(next_address);
+        putInt(RendPos, ModeMap[b * 2]); putInt(RendPos + 4, ModeMap[b * 2 + 1]);
+        b = ramByte(next_address + 1);
+        putInt(RendPos + 8, ModeMap[b * 2]); putInt(RendPos + 12, ModeMap[b * 2 + 1]);
+        RendPos += 16;
+    }
+    static int shiftLittleEndianDwordTriplet(int val1, int val2, int val3, int byteShift) {
+        if (byteShift == 0) return val3;
+        if (byteShift == 4) return val2;
+        if (byteShift >= 8) return val1;
+        if (byteShift < 4) {
+            int bitShift = 8 * byteShift;
+            return (val3 << bitShift) | (val2 >>> (32 - bitShift));
+        }
+        int bitShift = 8 * (byteShift - 4);
+        return (val2 << bitShift) | (val1 >>> (32 - bitShift));
+    }
+    /**
+     * Ligne du caractere ou MA passe a la rangee suivante. Sur le CPC+, l'ASIC le fait quand
+     * « compteur de ligne + defilement vertical fin = R9 » (Arnold V specs) : les lignes suivantes
+     * affichent deja la rangee suivante. Une coupure d'ecran (split) qui recharge MA est donc prise
+     * telle quelle ; l'ancien calcul (adresse + 2 x R1, comme Caprice32) sautait une rangee apres la
+     * coupure quand le defilement vertical n'etait pas nul (bande fausse dans Sonic GX).
+     */
+    private int rowEndRaster() {
+        if (!cpc.plus) return registers[9];
+        int vs = cpc.asic.vscroll;
+        return vs > registers[9] ? registers[9] : registers[9] - vs;
+    }
+    private void prerenderNormalPlus() {
+        Asic asic = cpc.asic;
+        int byteOffset = asic.hscroll / 8;
+        int byteShift = asic.hscroll % 8;
+        int na = next_address;
+        if (asic.vscroll != 0) {
+            if (raster_count + asic.vscroll <= registers[9]) {
+                na += asic.vscroll * 0x0800;
+            } else {
+                // la rangee suivante est deja chargee dans MA (rowEndRaster) : seule la ligne revient en arriere
+                na -= ((registers[9] + 1 - asic.vscroll) * 0x0800);
+            }
+        }
+        int b1 = ramByte(na - byteOffset - 1);
+        int b2 = ramByte(na - byteOffset);
+        int val1 = ModeMap[b1 * 2], val2 = ModeMap[b1 * 2 + 1], val3 = ModeMap[b2 * 2], val4 = ModeMap[b2 * 2 + 1];
+        putInt(RendPos, shiftLittleEndianDwordTriplet(val1, val2, val3, byteShift));
+        putInt(RendPos + 4, shiftLittleEndianDwordTriplet(val2, val3, val4, byteShift));
+        b1 = ramByte(na - byteOffset + 1);
+        val1 = ModeMap[b2 * 2]; val2 = ModeMap[b2 * 2 + 1]; val3 = ModeMap[b1 * 2]; val4 = ModeMap[b1 * 2 + 1];
+        putInt(RendPos + 8, shiftLittleEndianDwordTriplet(val1, val2, val3, byteShift));
+        putInt(RendPos + 12, shiftLittleEndianDwordTriplet(val2, val3, val4, byteShift));
+        RendPos += 16;
+    }
+    private void setPrerender() {
+        LastPreRend = flags1();
+        if (LastPreRend == 0x03ff0000) preRender = PR_NORMAL;
+        else if ((LastPreRend & 0xFFFF) == 0) preRender = PR_BORDER;
+        else preRender = PR_SYNC;
+    }
+    private void render() {
+        int count = HorzPix[RendWid++] & 0xFF;
+        int[] pal = cpc.gaPalette;
+        int dst = scrPos;
+        int src = RendOut;
+        int x0 = dst - scrBase;
+        while (count-- > 0) {
+            int c = pal[RendBuff[src++] & 0xFF];
+            if (dst >= 0 && dst < screen.length) screen[dst] = c;
+            dst++;
+        }
+        RendOut = src;
+        scrPos = dst;
+        if (cpc.plus) {
+            // sprites de l'ASIC dessines au passage du balayage (position, points, couleurs du moment).
+            // Origine X = 0 : abscisse du premier caractere affiche (R8 compris), calculee a partir du numero
+            // du caractere dessine (char_count - 1, decalage du pre-rendu) : juste aussi quand le debut de la
+            // ligne sort de l'image (ecran elargi).
+            if (preRender == PR_NORMAL && dispX == Integer.MIN_VALUE) {
+                int first = hstart - (cpc.asic.extend_border ? 1 : 0);
+                int idx = ((char_count - 1) & 0xFF) - first;
+                dispX = lastDispX = x0 - 16 * idx;
+            }
+            cpc.asic.spriteSpan(screen, scrBase, x0, dst - scrBase, sl_count, dispX != Integer.MIN_VALUE ? dispX : lastDispX,
+                    registers[1], Math.max(232, registers[6] * (registers[9] + 1)));
+        }
+    }
+
+    /** origine X des sprites sur la ligne du moniteur en cours (abscisse du 1er caractere affiche) ; MIN_VALUE : pas encore vue */
+    int dispX = Integer.MIN_VALUE, lastDispX = 64;
+
+    // ---------------------------------------------------------------- un caractere (crtc_cycle)
+    void cycle(int repeat) {
+        while (repeat > 0) {
+            if (vduFlagDrawing != 0) {
+                if (HorzChar < HorzMax) {
+                    if (flags1() != LastPreRend) setPrerender();
+                    if (preRender == PR_NORMAL) { if (cpc.plus) prerenderNormalPlus(); else prerenderNormal(); }
+                    else if (preRender == PR_BORDER) prerenderBorder();
+                    else prerenderSync();
+                    render();
+                }
+            }
+            next_address = MAXlate[(addr + char_count) & 0x73ff] | scr_base;
+            DISPTIMG = NewDISPTIMG; HDSPTIMG = NewHDSPTIMG;
+
+            iMonHSStartPos += 0x100;
+            iMonHSEndPos += 0x100;
+            iMonHSPeakPos += 0x100;
+            HorzPos += 0x100;
+            HorzChar = (HorzChar + 1) & 0xFF;
+            if (HorzPos >= MonHSYNC) {
+                if (vduFlagDrawing != 0) scrBase += SCR_W;
+                HadP = 1;
+                iMonHSPeakPos = HorzPos - MonHSYNC;
+                iMonHSStartToPeak = iMonHSStartPos - iMonHSPeakPos;
+                iMonHSEndToPeak = iMonHSEndPos - iMonHSPeakPos;
+                HorzPos = iMonHSPeakPos - HSyncDuration;
+
+                HorzChar = (HorzPos >> 8) & 0xFF;
+                int val = (HorzPos & 0xf0) >> PosShift;
+                if (val == 0) {
+                    HorzMax = 48;
+                    HorzPix[0] = HorzPix[1];
+                    RendPos = RendStart;
+                    HorzChar = (HorzChar - 1) & 0xFF;
+                } else {
+                    RendPos = val;
+                    int tmp = RendStart - RendPos;
+                    HorzPix[48] = tmp & 0xFF;
+                    HorzPix[0] = (HorzPix[1] - tmp) & 0xFF;
+                    HorzMax = 49;
+                }
+                RendOut = RendStart;
+                RendWid = 0;
+                scrPos = scrBase;
+                dispX = Integer.MIN_VALUE;
+                vduScrln++;
+                vduScanline++;
+                if (Integer.compareUnsigned(vduScrln, MAX_DRAWN) >= 0) vduFlagDrawing = 0;
+                else vduFlagDrawing = 1;
+            }
+
+            if (char_count == registers[0]) {
+                last_hend = char_count;
+                flag_newscan = 1;
+                char_count = 0;
+            } else {
+                char_count = (char_count + 1) & 255;
+            }
+
+            if (char_count == registers[0]) {
+                flag_reschar = raster_count == registers[9] ? 1 : 0;
+                if (flag_resnext != 0) { flag_resnext = 0; flag_resframe = 1; }
+                if (flag_startvta != 0) { flag_startvta = 0; flag_invta = 1; }
+                if (flag_invta != 0) {
+                    flag_resscan = (raster_count == registers[9] && line_count == registers[4]) ? 1 : 0;
+                }
+            }
+
+            if (char_count == registers[1]) {
+                if (raster_count == rowEndRaster()) next_addr = addr + char_count;
+            }
+
+            if (inHSYNC == 0) {
+                if (char_count == registers[2]) {
+                    inHSYNC = 0xff;
+                    flag_hadhsync = 1;
+                    hsw_count = 0;
+                    matchHsw();
+                }
+            } else {
+                matchHsw();
+            }
+
+            charSL();
+            charMR();
+
+            if (flag_newscan != 0) {
+                flag_newscan = 0;
+                if (split_sl != 0 && sl_count == split_sl) next_addr = split_addr;
+                addr = next_addr;
+                sl_count++;
+
+                if (flag_invsync != 0) {
+                    vsw_count = (vsw_count + 1) & 15;
+                    if (vsw_count == vsw) { vsw_count = 0; flag_resvsync = 1; }
+                }
+
+                if (flag_resframe != 0) {
+                    restartFrame();
+                } else {
+                    if (flag_resscan != 0) {
+                        flag_resscan = 0;
+                        raster_count = 0;
+                        scr_base = 0;
+                    } else {
+                        raster_count = (raster_count + 1) & 31;
+                        if (raster_count == 0) matchLineCount();
+                        scr_base = (scr_base + 0x0800) & 0x3800;
+                    }
+                }
+
+                charInstSL = CHAR1;
+
+                int temp = 0;
+                if (raster_count == registers[9]) { temp = 1; flag_resscan = 1; }
+                if (r9match != temp) r9match = temp;
+                if (temp != 0) charInstMR = CHAR1;
+
+                if (flag_invta != 0) {
+                    if (raster_count == reg5) {
+                        restartFrame();
+                        if (registers[9] == 0) flag_resscan = 1;
+                    }
+                }
+
+                if (flag_reschar != 0) {
+                    line_count = (line_count + 1) & 127;
+                    reloadAddr();
+                }
+
+                if (flag_invsync != 0) {
+                    if (flag_resvsync != 0) {
+                        flag_invsync = 0;
+                        flag_resvsync = 0;
+                        if (vduScanline == MaxVSync) frameFinished();
+                    } else {
+                        if (vduScanline > MinVSync) frameFinished();
+                    }
+                } else if (vduScanline == MaxVSync) {
+                    frameFinished();
+                }
+            }
+
+            if (char_count == hstart) NewHDSPTIMG |= 0x01;
+            if (char_count == hend) NewHDSPTIMG &= 0xfe;
+
+            repeat--;
+        }
+    }
+
+    // ---------------------------------------------------------------- crtc_init / crtc_reset
+    private void init() {
+        ModeMap = MODE_MAPS[0];
+        for (int l = 0; l < 0x7400; l++) {
+            int j = l << 1;
+            MAXlate[l] = (j & 0x7FE) | ((j & 0x6000) << 1);
+        }
+        int wid = 16;
+        PosShift = 4;
+        for (int i = 0; i < 48; i++) HorzPix[i] = wid;
+        HorzPix[48] = 0;
+        RendStart = wid;
+    }
+
+    void reset() {
+        requested_addr = next_addr = addr = next_address = scr_base = char_count = line_count = raster_count = 0;
+        hsw = hsw_count = vsw = vsw_count = 0;
+        flag_hadhsync = flag_inmonhsync = flag_invsync = flag_invta = flag_newscan = flag_reschar = flag_resframe = 0;
+        flag_resnext = flag_resscan = flag_resvsync = flag_startvta = 0;
+        last_hend = reg5 = r7match = r9match = hstart = hend = 0;
+        reg_select = 0;
+        java.util.Arrays.fill(registers, 0);
+        registers[0] = 0x3f;
+        registers[2] = 0x2e;
+        registers[3] = 0x8e;
+
+        RendPos = 0;
+        RendOut = RendStart;
+        RendWid = 0;
+
+        HorzPos = 0x500;
+        HorzChar = 0x04;
+        HorzMax = 48;
+        HSyncDuration = 0xA00;
+        MinHSync = 0x4000 - HSyncDuration - 257;
+        MaxHSync = 0x4000 - HSyncDuration + 257;
+        MonHSYNC = 0x4000 - HSyncDuration;
+        MonFreeSync = MonHSYNC;
+        monVSYNC = 0;
+        DISPTIMG = 0xff;
+        HDSPTIMG = 0x03;
+        NewDISPTIMG = 0xff;
+        NewHDSPTIMG = 0x03;
+        charInstSL = NOCHAR;
+        charInstMR = NOCHAR;
+        split_addr = 0;
+        split_sl = 0;
+        sl_count = 0;
+        interrupt_sl = 0;
+        MinVSync = MID_VHOLD;
+        MaxVSync = MinVSync + MIN_VHOLD_RANGE + (int) Math.ceil((float) ((MinVSync - MIN_VHOLD)
+                * (MAX_VHOLD_RANGE - MIN_VHOLD_RANGE) / (MAX_VHOLD - MIN_VHOLD)));
+    }
+
+    // ---------------------------------------------------------------- tables de crtc.cpp
+    static final int[] M0Map = {
+        0x00000000, 0x00000000, 0x00000000, 0x08080808, 0x08080808, 0x00000000, 0x08080808, 0x08080808,
+        0x00000000, 0x02020202, 0x00000000, 0x0A0A0A0A, 0x08080808, 0x02020202, 0x08080808, 0x0A0A0A0A,
+        0x02020202, 0x00000000, 0x02020202, 0x08080808, 0x0A0A0A0A, 0x00000000, 0x0A0A0A0A, 0x08080808,
+        0x02020202, 0x02020202, 0x02020202, 0x0A0A0A0A, 0x0A0A0A0A, 0x02020202, 0x0A0A0A0A, 0x0A0A0A0A,
+        0x00000000, 0x04040404, 0x00000000, 0x0C0C0C0C, 0x08080808, 0x04040404, 0x08080808, 0x0C0C0C0C,
+        0x00000000, 0x06060606, 0x00000000, 0x0E0E0E0E, 0x08080808, 0x06060606, 0x08080808, 0x0E0E0E0E,
+        0x02020202, 0x04040404, 0x02020202, 0x0C0C0C0C, 0x0A0A0A0A, 0x04040404, 0x0A0A0A0A, 0x0C0C0C0C,
+        0x02020202, 0x06060606, 0x02020202, 0x0E0E0E0E, 0x0A0A0A0A, 0x06060606, 0x0A0A0A0A, 0x0E0E0E0E,
+        0x04040404, 0x00000000, 0x04040404, 0x08080808, 0x0C0C0C0C, 0x00000000, 0x0C0C0C0C, 0x08080808,
+        0x04040404, 0x02020202, 0x04040404, 0x0A0A0A0A, 0x0C0C0C0C, 0x02020202, 0x0C0C0C0C, 0x0A0A0A0A,
+        0x06060606, 0x00000000, 0x06060606, 0x08080808, 0x0E0E0E0E, 0x00000000, 0x0E0E0E0E, 0x08080808,
+        0x06060606, 0x02020202, 0x06060606, 0x0A0A0A0A, 0x0E0E0E0E, 0x02020202, 0x0E0E0E0E, 0x0A0A0A0A,
+        0x04040404, 0x04040404, 0x04040404, 0x0C0C0C0C, 0x0C0C0C0C, 0x04040404, 0x0C0C0C0C, 0x0C0C0C0C,
+        0x04040404, 0x06060606, 0x04040404, 0x0E0E0E0E, 0x0C0C0C0C, 0x06060606, 0x0C0C0C0C, 0x0E0E0E0E,
+        0x06060606, 0x04040404, 0x06060606, 0x0C0C0C0C, 0x0E0E0E0E, 0x04040404, 0x0E0E0E0E, 0x0C0C0C0C,
+        0x06060606, 0x06060606, 0x06060606, 0x0E0E0E0E, 0x0E0E0E0E, 0x06060606, 0x0E0E0E0E, 0x0E0E0E0E,
+        0x00000000, 0x01010101, 0x00000000, 0x09090909, 0x08080808, 0x01010101, 0x08080808, 0x09090909,
+        0x00000000, 0x03030303, 0x00000000, 0x0B0B0B0B, 0x08080808, 0x03030303, 0x08080808, 0x0B0B0B0B,
+        0x02020202, 0x01010101, 0x02020202, 0x09090909, 0x0A0A0A0A, 0x01010101, 0x0A0A0A0A, 0x09090909,
+        0x02020202, 0x03030303, 0x02020202, 0x0B0B0B0B, 0x0A0A0A0A, 0x03030303, 0x0A0A0A0A, 0x0B0B0B0B,
+        0x00000000, 0x05050505, 0x00000000, 0x0D0D0D0D, 0x08080808, 0x05050505, 0x08080808, 0x0D0D0D0D,
+        0x00000000, 0x07070707, 0x00000000, 0x0F0F0F0F, 0x08080808, 0x07070707, 0x08080808, 0x0F0F0F0F,
+        0x02020202, 0x05050505, 0x02020202, 0x0D0D0D0D, 0x0A0A0A0A, 0x05050505, 0x0A0A0A0A, 0x0D0D0D0D,
+        0x02020202, 0x07070707, 0x02020202, 0x0F0F0F0F, 0x0A0A0A0A, 0x07070707, 0x0A0A0A0A, 0x0F0F0F0F,
+        0x04040404, 0x01010101, 0x04040404, 0x09090909, 0x0C0C0C0C, 0x01010101, 0x0C0C0C0C, 0x09090909,
+        0x04040404, 0x03030303, 0x04040404, 0x0B0B0B0B, 0x0C0C0C0C, 0x03030303, 0x0C0C0C0C, 0x0B0B0B0B,
+        0x06060606, 0x01010101, 0x06060606, 0x09090909, 0x0E0E0E0E, 0x01010101, 0x0E0E0E0E, 0x09090909,
+        0x06060606, 0x03030303, 0x06060606, 0x0B0B0B0B, 0x0E0E0E0E, 0x03030303, 0x0E0E0E0E, 0x0B0B0B0B,
+        0x04040404, 0x05050505, 0x04040404, 0x0D0D0D0D, 0x0C0C0C0C, 0x05050505, 0x0C0C0C0C, 0x0D0D0D0D,
+        0x04040404, 0x07070707, 0x04040404, 0x0F0F0F0F, 0x0C0C0C0C, 0x07070707, 0x0C0C0C0C, 0x0F0F0F0F,
+        0x06060606, 0x05050505, 0x06060606, 0x0D0D0D0D, 0x0E0E0E0E, 0x05050505, 0x0E0E0E0E, 0x0D0D0D0D,
+        0x06060606, 0x07070707, 0x06060606, 0x0F0F0F0F, 0x0E0E0E0E, 0x07070707, 0x0E0E0E0E, 0x0F0F0F0F,
+        0x01010101, 0x00000000, 0x01010101, 0x08080808, 0x09090909, 0x00000000, 0x09090909, 0x08080808,
+        0x01010101, 0x02020202, 0x01010101, 0x0A0A0A0A, 0x09090909, 0x02020202, 0x09090909, 0x0A0A0A0A,
+        0x03030303, 0x00000000, 0x03030303, 0x08080808, 0x0B0B0B0B, 0x00000000, 0x0B0B0B0B, 0x08080808,
+        0x03030303, 0x02020202, 0x03030303, 0x0A0A0A0A, 0x0B0B0B0B, 0x02020202, 0x0B0B0B0B, 0x0A0A0A0A,
+        0x01010101, 0x04040404, 0x01010101, 0x0C0C0C0C, 0x09090909, 0x04040404, 0x09090909, 0x0C0C0C0C,
+        0x01010101, 0x06060606, 0x01010101, 0x0E0E0E0E, 0x09090909, 0x06060606, 0x09090909, 0x0E0E0E0E,
+        0x03030303, 0x04040404, 0x03030303, 0x0C0C0C0C, 0x0B0B0B0B, 0x04040404, 0x0B0B0B0B, 0x0C0C0C0C,
+        0x03030303, 0x06060606, 0x03030303, 0x0E0E0E0E, 0x0B0B0B0B, 0x06060606, 0x0B0B0B0B, 0x0E0E0E0E,
+        0x05050505, 0x00000000, 0x05050505, 0x08080808, 0x0D0D0D0D, 0x00000000, 0x0D0D0D0D, 0x08080808,
+        0x05050505, 0x02020202, 0x05050505, 0x0A0A0A0A, 0x0D0D0D0D, 0x02020202, 0x0D0D0D0D, 0x0A0A0A0A,
+        0x07070707, 0x00000000, 0x07070707, 0x08080808, 0x0F0F0F0F, 0x00000000, 0x0F0F0F0F, 0x08080808,
+        0x07070707, 0x02020202, 0x07070707, 0x0A0A0A0A, 0x0F0F0F0F, 0x02020202, 0x0F0F0F0F, 0x0A0A0A0A,
+        0x05050505, 0x04040404, 0x05050505, 0x0C0C0C0C, 0x0D0D0D0D, 0x04040404, 0x0D0D0D0D, 0x0C0C0C0C,
+        0x05050505, 0x06060606, 0x05050505, 0x0E0E0E0E, 0x0D0D0D0D, 0x06060606, 0x0D0D0D0D, 0x0E0E0E0E,
+        0x07070707, 0x04040404, 0x07070707, 0x0C0C0C0C, 0x0F0F0F0F, 0x04040404, 0x0F0F0F0F, 0x0C0C0C0C,
+        0x07070707, 0x06060606, 0x07070707, 0x0E0E0E0E, 0x0F0F0F0F, 0x06060606, 0x0F0F0F0F, 0x0E0E0E0E,
+        0x01010101, 0x01010101, 0x01010101, 0x09090909, 0x09090909, 0x01010101, 0x09090909, 0x09090909,
+        0x01010101, 0x03030303, 0x01010101, 0x0B0B0B0B, 0x09090909, 0x03030303, 0x09090909, 0x0B0B0B0B,
+        0x03030303, 0x01010101, 0x03030303, 0x09090909, 0x0B0B0B0B, 0x01010101, 0x0B0B0B0B, 0x09090909,
+        0x03030303, 0x03030303, 0x03030303, 0x0B0B0B0B, 0x0B0B0B0B, 0x03030303, 0x0B0B0B0B, 0x0B0B0B0B,
+        0x01010101, 0x05050505, 0x01010101, 0x0D0D0D0D, 0x09090909, 0x05050505, 0x09090909, 0x0D0D0D0D,
+        0x01010101, 0x07070707, 0x01010101, 0x0F0F0F0F, 0x09090909, 0x07070707, 0x09090909, 0x0F0F0F0F,
+        0x03030303, 0x05050505, 0x03030303, 0x0D0D0D0D, 0x0B0B0B0B, 0x05050505, 0x0B0B0B0B, 0x0D0D0D0D,
+        0x03030303, 0x07070707, 0x03030303, 0x0F0F0F0F, 0x0B0B0B0B, 0x07070707, 0x0B0B0B0B, 0x0F0F0F0F,
+        0x05050505, 0x01010101, 0x05050505, 0x09090909, 0x0D0D0D0D, 0x01010101, 0x0D0D0D0D, 0x09090909,
+        0x05050505, 0x03030303, 0x05050505, 0x0B0B0B0B, 0x0D0D0D0D, 0x03030303, 0x0D0D0D0D, 0x0B0B0B0B,
+        0x07070707, 0x01010101, 0x07070707, 0x09090909, 0x0F0F0F0F, 0x01010101, 0x0F0F0F0F, 0x09090909,
+        0x07070707, 0x03030303, 0x07070707, 0x0B0B0B0B, 0x0F0F0F0F, 0x03030303, 0x0F0F0F0F, 0x0B0B0B0B,
+        0x05050505, 0x05050505, 0x05050505, 0x0D0D0D0D, 0x0D0D0D0D, 0x05050505, 0x0D0D0D0D, 0x0D0D0D0D,
+        0x05050505, 0x07070707, 0x05050505, 0x0F0F0F0F, 0x0D0D0D0D, 0x07070707, 0x0D0D0D0D, 0x0F0F0F0F,
+        0x07070707, 0x05050505, 0x07070707, 0x0D0D0D0D, 0x0F0F0F0F, 0x05050505, 0x0F0F0F0F, 0x0D0D0D0D,
+        0x07070707, 0x07070707, 0x07070707, 0x0F0F0F0F, 0x0F0F0F0F, 0x07070707, 0x0F0F0F0F, 0x0F0F0F0F,
+    };
+    static final int[] M1Map = {
+        0x00000000, 0x00000000, 0x00000000, 0x02020000, 0x00000000, 0x00000202, 0x00000000, 0x02020202,
+        0x02020000, 0x00000000, 0x02020000, 0x02020000, 0x02020000, 0x00000202, 0x02020000, 0x02020202,
+        0x00000202, 0x00000000, 0x00000202, 0x02020000, 0x00000202, 0x00000202, 0x00000202, 0x02020202,
+        0x02020202, 0x00000000, 0x02020202, 0x02020000, 0x02020202, 0x00000202, 0x02020202, 0x02020202,
+        0x00000000, 0x01010000, 0x00000000, 0x03030000, 0x00000000, 0x01010202, 0x00000000, 0x03030202,
+        0x02020000, 0x01010000, 0x02020000, 0x03030000, 0x02020000, 0x01010202, 0x02020000, 0x03030202,
+        0x00000202, 0x01010000, 0x00000202, 0x03030000, 0x00000202, 0x01010202, 0x00000202, 0x03030202,
+        0x02020202, 0x01010000, 0x02020202, 0x03030000, 0x02020202, 0x01010202, 0x02020202, 0x03030202,
+        0x00000000, 0x00000101, 0x00000000, 0x02020101, 0x00000000, 0x00000303, 0x00000000, 0x02020303,
+        0x02020000, 0x00000101, 0x02020000, 0x02020101, 0x02020000, 0x00000303, 0x02020000, 0x02020303,
+        0x00000202, 0x00000101, 0x00000202, 0x02020101, 0x00000202, 0x00000303, 0x00000202, 0x02020303,
+        0x02020202, 0x00000101, 0x02020202, 0x02020101, 0x02020202, 0x00000303, 0x02020202, 0x02020303,
+        0x00000000, 0x01010101, 0x00000000, 0x03030101, 0x00000000, 0x01010303, 0x00000000, 0x03030303,
+        0x02020000, 0x01010101, 0x02020000, 0x03030101, 0x02020000, 0x01010303, 0x02020000, 0x03030303,
+        0x00000202, 0x01010101, 0x00000202, 0x03030101, 0x00000202, 0x01010303, 0x00000202, 0x03030303,
+        0x02020202, 0x01010101, 0x02020202, 0x03030101, 0x02020202, 0x01010303, 0x02020202, 0x03030303,
+        0x01010000, 0x00000000, 0x01010000, 0x02020000, 0x01010000, 0x00000202, 0x01010000, 0x02020202,
+        0x03030000, 0x00000000, 0x03030000, 0x02020000, 0x03030000, 0x00000202, 0x03030000, 0x02020202,
+        0x01010202, 0x00000000, 0x01010202, 0x02020000, 0x01010202, 0x00000202, 0x01010202, 0x02020202,
+        0x03030202, 0x00000000, 0x03030202, 0x02020000, 0x03030202, 0x00000202, 0x03030202, 0x02020202,
+        0x01010000, 0x01010000, 0x01010000, 0x03030000, 0x01010000, 0x01010202, 0x01010000, 0x03030202,
+        0x03030000, 0x01010000, 0x03030000, 0x03030000, 0x03030000, 0x01010202, 0x03030000, 0x03030202,
+        0x01010202, 0x01010000, 0x01010202, 0x03030000, 0x01010202, 0x01010202, 0x01010202, 0x03030202,
+        0x03030202, 0x01010000, 0x03030202, 0x03030000, 0x03030202, 0x01010202, 0x03030202, 0x03030202,
+        0x01010000, 0x00000101, 0x01010000, 0x02020101, 0x01010000, 0x00000303, 0x01010000, 0x02020303,
+        0x03030000, 0x00000101, 0x03030000, 0x02020101, 0x03030000, 0x00000303, 0x03030000, 0x02020303,
+        0x01010202, 0x00000101, 0x01010202, 0x02020101, 0x01010202, 0x00000303, 0x01010202, 0x02020303,
+        0x03030202, 0x00000101, 0x03030202, 0x02020101, 0x03030202, 0x00000303, 0x03030202, 0x02020303,
+        0x01010000, 0x01010101, 0x01010000, 0x03030101, 0x01010000, 0x01010303, 0x01010000, 0x03030303,
+        0x03030000, 0x01010101, 0x03030000, 0x03030101, 0x03030000, 0x01010303, 0x03030000, 0x03030303,
+        0x01010202, 0x01010101, 0x01010202, 0x03030101, 0x01010202, 0x01010303, 0x01010202, 0x03030303,
+        0x03030202, 0x01010101, 0x03030202, 0x03030101, 0x03030202, 0x01010303, 0x03030202, 0x03030303,
+        0x00000101, 0x00000000, 0x00000101, 0x02020000, 0x00000101, 0x00000202, 0x00000101, 0x02020202,
+        0x02020101, 0x00000000, 0x02020101, 0x02020000, 0x02020101, 0x00000202, 0x02020101, 0x02020202,
+        0x00000303, 0x00000000, 0x00000303, 0x02020000, 0x00000303, 0x00000202, 0x00000303, 0x02020202,
+        0x02020303, 0x00000000, 0x02020303, 0x02020000, 0x02020303, 0x00000202, 0x02020303, 0x02020202,
+        0x00000101, 0x01010000, 0x00000101, 0x03030000, 0x00000101, 0x01010202, 0x00000101, 0x03030202,
+        0x02020101, 0x01010000, 0x02020101, 0x03030000, 0x02020101, 0x01010202, 0x02020101, 0x03030202,
+        0x00000303, 0x01010000, 0x00000303, 0x03030000, 0x00000303, 0x01010202, 0x00000303, 0x03030202,
+        0x02020303, 0x01010000, 0x02020303, 0x03030000, 0x02020303, 0x01010202, 0x02020303, 0x03030202,
+        0x00000101, 0x00000101, 0x00000101, 0x02020101, 0x00000101, 0x00000303, 0x00000101, 0x02020303,
+        0x02020101, 0x00000101, 0x02020101, 0x02020101, 0x02020101, 0x00000303, 0x02020101, 0x02020303,
+        0x00000303, 0x00000101, 0x00000303, 0x02020101, 0x00000303, 0x00000303, 0x00000303, 0x02020303,
+        0x02020303, 0x00000101, 0x02020303, 0x02020101, 0x02020303, 0x00000303, 0x02020303, 0x02020303,
+        0x00000101, 0x01010101, 0x00000101, 0x03030101, 0x00000101, 0x01010303, 0x00000101, 0x03030303,
+        0x02020101, 0x01010101, 0x02020101, 0x03030101, 0x02020101, 0x01010303, 0x02020101, 0x03030303,
+        0x00000303, 0x01010101, 0x00000303, 0x03030101, 0x00000303, 0x01010303, 0x00000303, 0x03030303,
+        0x02020303, 0x01010101, 0x02020303, 0x03030101, 0x02020303, 0x01010303, 0x02020303, 0x03030303,
+        0x01010101, 0x00000000, 0x01010101, 0x02020000, 0x01010101, 0x00000202, 0x01010101, 0x02020202,
+        0x03030101, 0x00000000, 0x03030101, 0x02020000, 0x03030101, 0x00000202, 0x03030101, 0x02020202,
+        0x01010303, 0x00000000, 0x01010303, 0x02020000, 0x01010303, 0x00000202, 0x01010303, 0x02020202,
+        0x03030303, 0x00000000, 0x03030303, 0x02020000, 0x03030303, 0x00000202, 0x03030303, 0x02020202,
+        0x01010101, 0x01010000, 0x01010101, 0x03030000, 0x01010101, 0x01010202, 0x01010101, 0x03030202,
+        0x03030101, 0x01010000, 0x03030101, 0x03030000, 0x03030101, 0x01010202, 0x03030101, 0x03030202,
+        0x01010303, 0x01010000, 0x01010303, 0x03030000, 0x01010303, 0x01010202, 0x01010303, 0x03030202,
+        0x03030303, 0x01010000, 0x03030303, 0x03030000, 0x03030303, 0x01010202, 0x03030303, 0x03030202,
+        0x01010101, 0x00000101, 0x01010101, 0x02020101, 0x01010101, 0x00000303, 0x01010101, 0x02020303,
+        0x03030101, 0x00000101, 0x03030101, 0x02020101, 0x03030101, 0x00000303, 0x03030101, 0x02020303,
+        0x01010303, 0x00000101, 0x01010303, 0x02020101, 0x01010303, 0x00000303, 0x01010303, 0x02020303,
+        0x03030303, 0x00000101, 0x03030303, 0x02020101, 0x03030303, 0x00000303, 0x03030303, 0x02020303,
+        0x01010101, 0x01010101, 0x01010101, 0x03030101, 0x01010101, 0x01010303, 0x01010101, 0x03030303,
+        0x03030101, 0x01010101, 0x03030101, 0x03030101, 0x03030101, 0x01010303, 0x03030101, 0x03030303,
+        0x01010303, 0x01010101, 0x01010303, 0x03030101, 0x01010303, 0x01010303, 0x01010303, 0x03030303,
+        0x03030303, 0x01010101, 0x03030303, 0x03030101, 0x03030303, 0x01010303, 0x03030303, 0x03030303,
+    };
+    static final int[] M2Map = {
+        0x00000000, 0x00000000, 0x00000000, 0x01000000, 0x00000000, 0x00010000, 0x00000000, 0x01010000,
+        0x00000000, 0x00000100, 0x00000000, 0x01000100, 0x00000000, 0x00010100, 0x00000000, 0x01010100,
+        0x00000000, 0x00000001, 0x00000000, 0x01000001, 0x00000000, 0x00010001, 0x00000000, 0x01010001,
+        0x00000000, 0x00000101, 0x00000000, 0x01000101, 0x00000000, 0x00010101, 0x00000000, 0x01010101,
+        0x01000000, 0x00000000, 0x01000000, 0x01000000, 0x01000000, 0x00010000, 0x01000000, 0x01010000,
+        0x01000000, 0x00000100, 0x01000000, 0x01000100, 0x01000000, 0x00010100, 0x01000000, 0x01010100,
+        0x01000000, 0x00000001, 0x01000000, 0x01000001, 0x01000000, 0x00010001, 0x01000000, 0x01010001,
+        0x01000000, 0x00000101, 0x01000000, 0x01000101, 0x01000000, 0x00010101, 0x01000000, 0x01010101,
+        0x00010000, 0x00000000, 0x00010000, 0x01000000, 0x00010000, 0x00010000, 0x00010000, 0x01010000,
+        0x00010000, 0x00000100, 0x00010000, 0x01000100, 0x00010000, 0x00010100, 0x00010000, 0x01010100,
+        0x00010000, 0x00000001, 0x00010000, 0x01000001, 0x00010000, 0x00010001, 0x00010000, 0x01010001,
+        0x00010000, 0x00000101, 0x00010000, 0x01000101, 0x00010000, 0x00010101, 0x00010000, 0x01010101,
+        0x01010000, 0x00000000, 0x01010000, 0x01000000, 0x01010000, 0x00010000, 0x01010000, 0x01010000,
+        0x01010000, 0x00000100, 0x01010000, 0x01000100, 0x01010000, 0x00010100, 0x01010000, 0x01010100,
+        0x01010000, 0x00000001, 0x01010000, 0x01000001, 0x01010000, 0x00010001, 0x01010000, 0x01010001,
+        0x01010000, 0x00000101, 0x01010000, 0x01000101, 0x01010000, 0x00010101, 0x01010000, 0x01010101,
+        0x00000100, 0x00000000, 0x00000100, 0x01000000, 0x00000100, 0x00010000, 0x00000100, 0x01010000,
+        0x00000100, 0x00000100, 0x00000100, 0x01000100, 0x00000100, 0x00010100, 0x00000100, 0x01010100,
+        0x00000100, 0x00000001, 0x00000100, 0x01000001, 0x00000100, 0x00010001, 0x00000100, 0x01010001,
+        0x00000100, 0x00000101, 0x00000100, 0x01000101, 0x00000100, 0x00010101, 0x00000100, 0x01010101,
+        0x01000100, 0x00000000, 0x01000100, 0x01000000, 0x01000100, 0x00010000, 0x01000100, 0x01010000,
+        0x01000100, 0x00000100, 0x01000100, 0x01000100, 0x01000100, 0x00010100, 0x01000100, 0x01010100,
+        0x01000100, 0x00000001, 0x01000100, 0x01000001, 0x01000100, 0x00010001, 0x01000100, 0x01010001,
+        0x01000100, 0x00000101, 0x01000100, 0x01000101, 0x01000100, 0x00010101, 0x01000100, 0x01010101,
+        0x00010100, 0x00000000, 0x00010100, 0x01000000, 0x00010100, 0x00010000, 0x00010100, 0x01010000,
+        0x00010100, 0x00000100, 0x00010100, 0x01000100, 0x00010100, 0x00010100, 0x00010100, 0x01010100,
+        0x00010100, 0x00000001, 0x00010100, 0x01000001, 0x00010100, 0x00010001, 0x00010100, 0x01010001,
+        0x00010100, 0x00000101, 0x00010100, 0x01000101, 0x00010100, 0x00010101, 0x00010100, 0x01010101,
+        0x01010100, 0x00000000, 0x01010100, 0x01000000, 0x01010100, 0x00010000, 0x01010100, 0x01010000,
+        0x01010100, 0x00000100, 0x01010100, 0x01000100, 0x01010100, 0x00010100, 0x01010100, 0x01010100,
+        0x01010100, 0x00000001, 0x01010100, 0x01000001, 0x01010100, 0x00010001, 0x01010100, 0x01010001,
+        0x01010100, 0x00000101, 0x01010100, 0x01000101, 0x01010100, 0x00010101, 0x01010100, 0x01010101,
+        0x00000001, 0x00000000, 0x00000001, 0x01000000, 0x00000001, 0x00010000, 0x00000001, 0x01010000,
+        0x00000001, 0x00000100, 0x00000001, 0x01000100, 0x00000001, 0x00010100, 0x00000001, 0x01010100,
+        0x00000001, 0x00000001, 0x00000001, 0x01000001, 0x00000001, 0x00010001, 0x00000001, 0x01010001,
+        0x00000001, 0x00000101, 0x00000001, 0x01000101, 0x00000001, 0x00010101, 0x00000001, 0x01010101,
+        0x01000001, 0x00000000, 0x01000001, 0x01000000, 0x01000001, 0x00010000, 0x01000001, 0x01010000,
+        0x01000001, 0x00000100, 0x01000001, 0x01000100, 0x01000001, 0x00010100, 0x01000001, 0x01010100,
+        0x01000001, 0x00000001, 0x01000001, 0x01000001, 0x01000001, 0x00010001, 0x01000001, 0x01010001,
+        0x01000001, 0x00000101, 0x01000001, 0x01000101, 0x01000001, 0x00010101, 0x01000001, 0x01010101,
+        0x00010001, 0x00000000, 0x00010001, 0x01000000, 0x00010001, 0x00010000, 0x00010001, 0x01010000,
+        0x00010001, 0x00000100, 0x00010001, 0x01000100, 0x00010001, 0x00010100, 0x00010001, 0x01010100,
+        0x00010001, 0x00000001, 0x00010001, 0x01000001, 0x00010001, 0x00010001, 0x00010001, 0x01010001,
+        0x00010001, 0x00000101, 0x00010001, 0x01000101, 0x00010001, 0x00010101, 0x00010001, 0x01010101,
+        0x01010001, 0x00000000, 0x01010001, 0x01000000, 0x01010001, 0x00010000, 0x01010001, 0x01010000,
+        0x01010001, 0x00000100, 0x01010001, 0x01000100, 0x01010001, 0x00010100, 0x01010001, 0x01010100,
+        0x01010001, 0x00000001, 0x01010001, 0x01000001, 0x01010001, 0x00010001, 0x01010001, 0x01010001,
+        0x01010001, 0x00000101, 0x01010001, 0x01000101, 0x01010001, 0x00010101, 0x01010001, 0x01010101,
+        0x00000101, 0x00000000, 0x00000101, 0x01000000, 0x00000101, 0x00010000, 0x00000101, 0x01010000,
+        0x00000101, 0x00000100, 0x00000101, 0x01000100, 0x00000101, 0x00010100, 0x00000101, 0x01010100,
+        0x00000101, 0x00000001, 0x00000101, 0x01000001, 0x00000101, 0x00010001, 0x00000101, 0x01010001,
+        0x00000101, 0x00000101, 0x00000101, 0x01000101, 0x00000101, 0x00010101, 0x00000101, 0x01010101,
+        0x01000101, 0x00000000, 0x01000101, 0x01000000, 0x01000101, 0x00010000, 0x01000101, 0x01010000,
+        0x01000101, 0x00000100, 0x01000101, 0x01000100, 0x01000101, 0x00010100, 0x01000101, 0x01010100,
+        0x01000101, 0x00000001, 0x01000101, 0x01000001, 0x01000101, 0x00010001, 0x01000101, 0x01010001,
+        0x01000101, 0x00000101, 0x01000101, 0x01000101, 0x01000101, 0x00010101, 0x01000101, 0x01010101,
+        0x00010101, 0x00000000, 0x00010101, 0x01000000, 0x00010101, 0x00010000, 0x00010101, 0x01010000,
+        0x00010101, 0x00000100, 0x00010101, 0x01000100, 0x00010101, 0x00010100, 0x00010101, 0x01010100,
+        0x00010101, 0x00000001, 0x00010101, 0x01000001, 0x00010101, 0x00010001, 0x00010101, 0x01010001,
+        0x00010101, 0x00000101, 0x00010101, 0x01000101, 0x00010101, 0x00010101, 0x00010101, 0x01010101,
+        0x01010101, 0x00000000, 0x01010101, 0x01000000, 0x01010101, 0x00010000, 0x01010101, 0x01010000,
+        0x01010101, 0x00000100, 0x01010101, 0x01000100, 0x01010101, 0x00010100, 0x01010101, 0x01010100,
+        0x01010101, 0x00000001, 0x01010101, 0x01000001, 0x01010101, 0x00010001, 0x01010101, 0x01010001,
+        0x01010101, 0x00000101, 0x01010101, 0x01000101, 0x01010101, 0x00010101, 0x01010101, 0x01010101,
+    };
+    static final int[] M3Map = {
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+        0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202,
+        0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000,
+        0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+        0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202,
+        0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000,
+        0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+        0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202,
+        0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000,
+        0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+        0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202,
+        0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000, 0x02020202, 0x00000000,
+        0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101,
+        0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303,
+        0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101,
+        0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303,
+        0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101,
+        0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303,
+        0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101,
+        0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303,
+        0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101,
+        0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303,
+        0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101,
+        0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303,
+        0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101,
+        0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303,
+        0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101,
+        0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303,
+        0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000,
+        0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202,
+        0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000,
+        0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202,
+        0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000,
+        0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202,
+        0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000,
+        0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202,
+        0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000,
+        0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202,
+        0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000,
+        0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202,
+        0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000, 0x01010101, 0x00000000,
+        0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202, 0x01010101, 0x02020202,
+        0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000, 0x03030303, 0x00000000,
+        0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202, 0x03030303, 0x02020202,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101,
+        0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303,
+        0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101,
+        0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101,
+        0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303,
+        0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101,
+        0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101,
+        0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303,
+        0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101,
+        0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x01010101,
+        0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303,
+        0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101, 0x03030303, 0x01010101,
+        0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+    };
+    static final int[] M0hMap = {
+        0x00000000, 0x08080000, 0x00000808, 0x08080808, 0x02020000, 0x0A0A0000, 0x02020808, 0x0A0A0808,
+        0x00000202, 0x08080202, 0x00000A0A, 0x08080A0A, 0x02020202, 0x0A0A0202, 0x02020A0A, 0x0A0A0A0A,
+        0x04040000, 0x0C0C0000, 0x04040808, 0x0C0C0808, 0x06060000, 0x0E0E0000, 0x06060808, 0x0E0E0808,
+        0x04040202, 0x0C0C0202, 0x04040A0A, 0x0C0C0A0A, 0x06060202, 0x0E0E0202, 0x06060A0A, 0x0E0E0A0A,
+        0x00000404, 0x08080404, 0x00000C0C, 0x08080C0C, 0x02020404, 0x0A0A0404, 0x02020C0C, 0x0A0A0C0C,
+        0x00000606, 0x08080606, 0x00000E0E, 0x08080E0E, 0x02020606, 0x0A0A0606, 0x02020E0E, 0x0A0A0E0E,
+        0x04040404, 0x0C0C0404, 0x04040C0C, 0x0C0C0C0C, 0x06060404, 0x0E0E0404, 0x06060C0C, 0x0E0E0C0C,
+        0x04040606, 0x0C0C0606, 0x04040E0E, 0x0C0C0E0E, 0x06060606, 0x0E0E0606, 0x06060E0E, 0x0E0E0E0E,
+        0x01010000, 0x09090000, 0x01010808, 0x09090808, 0x03030000, 0x0B0B0000, 0x03030808, 0x0B0B0808,
+        0x01010202, 0x09090202, 0x01010A0A, 0x09090A0A, 0x03030202, 0x0B0B0202, 0x03030A0A, 0x0B0B0A0A,
+        0x05050000, 0x0D0D0000, 0x05050808, 0x0D0D0808, 0x07070000, 0x0F0F0000, 0x07070808, 0x0F0F0808,
+        0x05050202, 0x0D0D0202, 0x05050A0A, 0x0D0D0A0A, 0x07070202, 0x0F0F0202, 0x07070A0A, 0x0F0F0A0A,
+        0x01010404, 0x09090404, 0x01010C0C, 0x09090C0C, 0x03030404, 0x0B0B0404, 0x03030C0C, 0x0B0B0C0C,
+        0x01010606, 0x09090606, 0x01010E0E, 0x09090E0E, 0x03030606, 0x0B0B0606, 0x03030E0E, 0x0B0B0E0E,
+        0x05050404, 0x0D0D0404, 0x05050C0C, 0x0D0D0C0C, 0x07070404, 0x0F0F0404, 0x07070C0C, 0x0F0F0C0C,
+        0x05050606, 0x0D0D0606, 0x05050E0E, 0x0D0D0E0E, 0x07070606, 0x0F0F0606, 0x07070E0E, 0x0F0F0E0E,
+        0x00000101, 0x08080101, 0x00000909, 0x08080909, 0x02020101, 0x0A0A0101, 0x02020909, 0x0A0A0909,
+        0x00000303, 0x08080303, 0x00000B0B, 0x08080B0B, 0x02020303, 0x0A0A0303, 0x02020B0B, 0x0A0A0B0B,
+        0x04040101, 0x0C0C0101, 0x04040909, 0x0C0C0909, 0x06060101, 0x0E0E0101, 0x06060909, 0x0E0E0909,
+        0x04040303, 0x0C0C0303, 0x04040B0B, 0x0C0C0B0B, 0x06060303, 0x0E0E0303, 0x06060B0B, 0x0E0E0B0B,
+        0x00000505, 0x08080505, 0x00000D0D, 0x08080D0D, 0x02020505, 0x0A0A0505, 0x02020D0D, 0x0A0A0D0D,
+        0x00000707, 0x08080707, 0x00000F0F, 0x08080F0F, 0x02020707, 0x0A0A0707, 0x02020F0F, 0x0A0A0F0F,
+        0x04040505, 0x0C0C0505, 0x04040D0D, 0x0C0C0D0D, 0x06060505, 0x0E0E0505, 0x06060D0D, 0x0E0E0D0D,
+        0x04040707, 0x0C0C0707, 0x04040F0F, 0x0C0C0F0F, 0x06060707, 0x0E0E0707, 0x06060F0F, 0x0E0E0F0F,
+        0x01010101, 0x09090101, 0x01010909, 0x09090909, 0x03030101, 0x0B0B0101, 0x03030909, 0x0B0B0909,
+        0x01010303, 0x09090303, 0x01010B0B, 0x09090B0B, 0x03030303, 0x0B0B0303, 0x03030B0B, 0x0B0B0B0B,
+        0x05050101, 0x0D0D0101, 0x05050909, 0x0D0D0909, 0x07070101, 0x0F0F0101, 0x07070909, 0x0F0F0909,
+        0x05050303, 0x0D0D0303, 0x05050B0B, 0x0D0D0B0B, 0x07070303, 0x0F0F0303, 0x07070B0B, 0x0F0F0B0B,
+        0x01010505, 0x09090505, 0x01010D0D, 0x09090D0D, 0x03030505, 0x0B0B0505, 0x03030D0D, 0x0B0B0D0D,
+        0x01010707, 0x09090707, 0x01010F0F, 0x09090F0F, 0x03030707, 0x0B0B0707, 0x03030F0F, 0x0B0B0F0F,
+        0x05050505, 0x0D0D0505, 0x05050D0D, 0x0D0D0D0D, 0x07070505, 0x0F0F0505, 0x07070D0D, 0x0F0F0D0D,
+        0x05050707, 0x0D0D0707, 0x05050F0F, 0x0D0D0F0F, 0x07070707, 0x0F0F0707, 0x07070F0F, 0x0F0F0F0F,
+    };
+    static final int[] M1hMap = {
+        0x00000000, 0x02000000, 0x00020000, 0x02020000, 0x00000200, 0x02000200, 0x00020200, 0x02020200,
+        0x00000002, 0x02000002, 0x00020002, 0x02020002, 0x00000202, 0x02000202, 0x00020202, 0x02020202,
+        0x01000000, 0x03000000, 0x01020000, 0x03020000, 0x01000200, 0x03000200, 0x01020200, 0x03020200,
+        0x01000002, 0x03000002, 0x01020002, 0x03020002, 0x01000202, 0x03000202, 0x01020202, 0x03020202,
+        0x00010000, 0x02010000, 0x00030000, 0x02030000, 0x00010200, 0x02010200, 0x00030200, 0x02030200,
+        0x00010002, 0x02010002, 0x00030002, 0x02030002, 0x00010202, 0x02010202, 0x00030202, 0x02030202,
+        0x01010000, 0x03010000, 0x01030000, 0x03030000, 0x01010200, 0x03010200, 0x01030200, 0x03030200,
+        0x01010002, 0x03010002, 0x01030002, 0x03030002, 0x01010202, 0x03010202, 0x01030202, 0x03030202,
+        0x00000100, 0x02000100, 0x00020100, 0x02020100, 0x00000300, 0x02000300, 0x00020300, 0x02020300,
+        0x00000102, 0x02000102, 0x00020102, 0x02020102, 0x00000302, 0x02000302, 0x00020302, 0x02020302,
+        0x01000100, 0x03000100, 0x01020100, 0x03020100, 0x01000300, 0x03000300, 0x01020300, 0x03020300,
+        0x01000102, 0x03000102, 0x01020102, 0x03020102, 0x01000302, 0x03000302, 0x01020302, 0x03020302,
+        0x00010100, 0x02010100, 0x00030100, 0x02030100, 0x00010300, 0x02010300, 0x00030300, 0x02030300,
+        0x00010102, 0x02010102, 0x00030102, 0x02030102, 0x00010302, 0x02010302, 0x00030302, 0x02030302,
+        0x01010100, 0x03010100, 0x01030100, 0x03030100, 0x01010300, 0x03010300, 0x01030300, 0x03030300,
+        0x01010102, 0x03010102, 0x01030102, 0x03030102, 0x01010302, 0x03010302, 0x01030302, 0x03030302,
+        0x00000001, 0x02000001, 0x00020001, 0x02020001, 0x00000201, 0x02000201, 0x00020201, 0x02020201,
+        0x00000003, 0x02000003, 0x00020003, 0x02020003, 0x00000203, 0x02000203, 0x00020203, 0x02020203,
+        0x01000001, 0x03000001, 0x01020001, 0x03020001, 0x01000201, 0x03000201, 0x01020201, 0x03020201,
+        0x01000003, 0x03000003, 0x01020003, 0x03020003, 0x01000203, 0x03000203, 0x01020203, 0x03020203,
+        0x00010001, 0x02010001, 0x00030001, 0x02030001, 0x00010201, 0x02010201, 0x00030201, 0x02030201,
+        0x00010003, 0x02010003, 0x00030003, 0x02030003, 0x00010203, 0x02010203, 0x00030203, 0x02030203,
+        0x01010001, 0x03010001, 0x01030001, 0x03030001, 0x01010201, 0x03010201, 0x01030201, 0x03030201,
+        0x01010003, 0x03010003, 0x01030003, 0x03030003, 0x01010203, 0x03010203, 0x01030203, 0x03030203,
+        0x00000101, 0x02000101, 0x00020101, 0x02020101, 0x00000301, 0x02000301, 0x00020301, 0x02020301,
+        0x00000103, 0x02000103, 0x00020103, 0x02020103, 0x00000303, 0x02000303, 0x00020303, 0x02020303,
+        0x01000101, 0x03000101, 0x01020101, 0x03020101, 0x01000301, 0x03000301, 0x01020301, 0x03020301,
+        0x01000103, 0x03000103, 0x01020103, 0x03020103, 0x01000303, 0x03000303, 0x01020303, 0x03020303,
+        0x00010101, 0x02010101, 0x00030101, 0x02030101, 0x00010301, 0x02010301, 0x00030301, 0x02030301,
+        0x00010103, 0x02010103, 0x00030103, 0x02030103, 0x00010303, 0x02010303, 0x00030303, 0x02030303,
+        0x01010101, 0x03010101, 0x01030101, 0x03030101, 0x01010301, 0x03010301, 0x01030301, 0x03030301,
+        0x01010103, 0x03010103, 0x01030103, 0x03030103, 0x01010303, 0x03010303, 0x01030303, 0x03030303,
+    };
+    static final int[] M2hMap = {
+        0x00000000, 0x21000000, 0x21000000, 0x01000000, 0x00210000, 0x21210000, 0x21210000, 0x01210000,
+        0x00210000, 0x21210000, 0x21210000, 0x01210000, 0x00010000, 0x21010000, 0x21010000, 0x01010000,
+        0x00002100, 0x21002100, 0x21002100, 0x01002100, 0x00212100, 0x21212100, 0x21212100, 0x01212100,
+        0x00212100, 0x21212100, 0x21212100, 0x01212100, 0x00012100, 0x21012100, 0x21012100, 0x01012100,
+        0x00002100, 0x21002100, 0x21002100, 0x01002100, 0x00212100, 0x21212100, 0x21212100, 0x01212100,
+        0x00212100, 0x21212100, 0x21212100, 0x01212100, 0x00012100, 0x21012100, 0x21012100, 0x01012100,
+        0x00000100, 0x21000100, 0x21000100, 0x01000100, 0x00210100, 0x21210100, 0x21210100, 0x01210100,
+        0x00210100, 0x21210100, 0x21210100, 0x01210100, 0x00010100, 0x21010100, 0x21010100, 0x01010100,
+        0x00000021, 0x21000021, 0x21000021, 0x01000021, 0x00210021, 0x21210021, 0x21210021, 0x01210021,
+        0x00210021, 0x21210021, 0x21210021, 0x01210021, 0x00010021, 0x21010021, 0x21010021, 0x01010021,
+        0x00002121, 0x21002121, 0x21002121, 0x01002121, 0x00212121, 0x21212121, 0x21212121, 0x01212121,
+        0x00212121, 0x21212121, 0x21212121, 0x01212121, 0x00012121, 0x21012121, 0x21012121, 0x01012121,
+        0x00002121, 0x21002121, 0x21002121, 0x01002121, 0x00212121, 0x21212121, 0x21212121, 0x01212121,
+        0x00212121, 0x21212121, 0x21212121, 0x01212121, 0x00012121, 0x21012121, 0x21012121, 0x01012121,
+        0x00000121, 0x21000121, 0x21000121, 0x01000121, 0x00210121, 0x21210121, 0x21210121, 0x01210121,
+        0x00210121, 0x21210121, 0x21210121, 0x01210121, 0x00010121, 0x21010121, 0x21010121, 0x01010121,
+        0x00000021, 0x21000021, 0x21000021, 0x01000021, 0x00210021, 0x21210021, 0x21210021, 0x01210021,
+        0x00210021, 0x21210021, 0x21210021, 0x01210021, 0x00010021, 0x21010021, 0x21010021, 0x01010021,
+        0x00002121, 0x21002121, 0x21002121, 0x01002121, 0x00212121, 0x21212121, 0x21212121, 0x01212121,
+        0x00212121, 0x21212121, 0x21212121, 0x01212121, 0x00012121, 0x21012121, 0x21012121, 0x01012121,
+        0x00002121, 0x21002121, 0x21002121, 0x01002121, 0x00212121, 0x21212121, 0x21212121, 0x01212121,
+        0x00212121, 0x21212121, 0x21212121, 0x01212121, 0x00012121, 0x21012121, 0x21012121, 0x01012121,
+        0x00000121, 0x21000121, 0x21000121, 0x01000121, 0x00210121, 0x21210121, 0x21210121, 0x01210121,
+        0x00210121, 0x21210121, 0x21210121, 0x01210121, 0x00010121, 0x21010121, 0x21010121, 0x01010121,
+        0x00000001, 0x21000001, 0x21000001, 0x01000001, 0x00210001, 0x21210001, 0x21210001, 0x01210001,
+        0x00210001, 0x21210001, 0x21210001, 0x01210001, 0x00010001, 0x21010001, 0x21010001, 0x01010001,
+        0x00002101, 0x21002101, 0x21002101, 0x01002101, 0x00212101, 0x21212101, 0x21212101, 0x01212101,
+        0x00212101, 0x21212101, 0x21212101, 0x01212101, 0x00012101, 0x21012101, 0x21012101, 0x01012101,
+        0x00002101, 0x21002101, 0x21002101, 0x01002101, 0x00212101, 0x21212101, 0x21212101, 0x01212101,
+        0x00212101, 0x21212101, 0x21212101, 0x01212101, 0x00012101, 0x21012101, 0x21012101, 0x01012101,
+        0x00000101, 0x21000101, 0x21000101, 0x01000101, 0x00210101, 0x21210101, 0x21210101, 0x01210101,
+        0x00210101, 0x21210101, 0x21210101, 0x01210101, 0x00010101, 0x21010101, 0x21010101, 0x01010101,
+    };
+    static final int[] M3hMap = {
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x02020000, 0x02020000, 0x02020000, 0x02020000,
+        0x00000202, 0x00000202, 0x00000202, 0x00000202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x02020000, 0x02020000, 0x02020000, 0x02020000,
+        0x00000202, 0x00000202, 0x00000202, 0x00000202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x02020000, 0x02020000, 0x02020000, 0x02020000,
+        0x00000202, 0x00000202, 0x00000202, 0x00000202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x02020000, 0x02020000, 0x02020000, 0x02020000,
+        0x00000202, 0x00000202, 0x00000202, 0x00000202, 0x02020202, 0x02020202, 0x02020202, 0x02020202,
+        0x01010000, 0x01010000, 0x01010000, 0x01010000, 0x03030000, 0x03030000, 0x03030000, 0x03030000,
+        0x01010202, 0x01010202, 0x01010202, 0x01010202, 0x03030202, 0x03030202, 0x03030202, 0x03030202,
+        0x01010000, 0x01010000, 0x01010000, 0x01010000, 0x03030000, 0x03030000, 0x03030000, 0x03030000,
+        0x01010202, 0x01010202, 0x01010202, 0x01010202, 0x03030202, 0x03030202, 0x03030202, 0x03030202,
+        0x01010000, 0x01010000, 0x01010000, 0x01010000, 0x03030000, 0x03030000, 0x03030000, 0x03030000,
+        0x01010202, 0x01010202, 0x01010202, 0x01010202, 0x03030202, 0x03030202, 0x03030202, 0x03030202,
+        0x01010000, 0x01010000, 0x01010000, 0x01010000, 0x03030000, 0x03030000, 0x03030000, 0x03030000,
+        0x01010202, 0x01010202, 0x01010202, 0x01010202, 0x03030202, 0x03030202, 0x03030202, 0x03030202,
+        0x00000101, 0x00000101, 0x00000101, 0x00000101, 0x02020101, 0x02020101, 0x02020101, 0x02020101,
+        0x00000303, 0x00000303, 0x00000303, 0x00000303, 0x02020303, 0x02020303, 0x02020303, 0x02020303,
+        0x00000101, 0x00000101, 0x00000101, 0x00000101, 0x02020101, 0x02020101, 0x02020101, 0x02020101,
+        0x00000303, 0x00000303, 0x00000303, 0x00000303, 0x02020303, 0x02020303, 0x02020303, 0x02020303,
+        0x00000101, 0x00000101, 0x00000101, 0x00000101, 0x02020101, 0x02020101, 0x02020101, 0x02020101,
+        0x00000303, 0x00000303, 0x00000303, 0x00000303, 0x02020303, 0x02020303, 0x02020303, 0x02020303,
+        0x00000101, 0x00000101, 0x00000101, 0x00000101, 0x02020101, 0x02020101, 0x02020101, 0x02020101,
+        0x00000303, 0x00000303, 0x00000303, 0x00000303, 0x02020303, 0x02020303, 0x02020303, 0x02020303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x03030101, 0x03030101, 0x03030101, 0x03030101,
+        0x01010303, 0x01010303, 0x01010303, 0x01010303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x03030101, 0x03030101, 0x03030101, 0x03030101,
+        0x01010303, 0x01010303, 0x01010303, 0x01010303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x03030101, 0x03030101, 0x03030101, 0x03030101,
+        0x01010303, 0x01010303, 0x01010303, 0x01010303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+        0x01010101, 0x01010101, 0x01010101, 0x01010101, 0x03030101, 0x03030101, 0x03030101, 0x03030101,
+        0x01010303, 0x01010303, 0x01010303, 0x01010303, 0x03030303, 0x03030303, 0x03030303, 0x03030303,
+    };
+    static final int[][] MODE_MAPS = {M0Map, M1Map, M2Map, M3Map};
+}

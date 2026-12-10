@@ -1,0 +1,78 @@
+GX Studio @VERSION@ - pack d'installation (sans les sources)
+(c) 2026 ALONSO Stephane [Fanou]
+==================================================================
+
+Atelier de creation de jeux Amstrad CPC / CPC+ / GX4000 : interface JavaFX,
+assembleur rasm (fourni compile), emulateur CPC / CPC+ / GX4000 integre avec
+son debogueur (rien a compiler). Ce pack contient le studio
+compile (out/gxstudio.jar), ses bibliotheques, les modeles, les exemples et la
+documentation, mais pas les sources Java du studio.
+
+Notice illustree : Installation_rapide_GXStudio.pdf
+
+INSTALLER
+  Windows 10 / 11  : double-clic sur installer.bat
+  Linux            : dans un terminal ouvert dans ce dossier :  sh ./installer.sh
+
+L'installateur pose une question avant chaque etape (Entree = oui) :
+  1. Java 17 ou plus : s'il manque, Eclipse Temurin 21 est installe dans le
+     dossier de GX Studio (essais repetes, puis depot GitHub d'Adoptium si
+     son serveur ne repond pas) ;
+  2. GX Studio est copie dans :
+       Linux   ~/gxstudio
+       Windows %USERPROFILE%\GXStudio  (C:\GXStudio si le nom du compte
+               contient un espace)
+     Une mise a jour garde java/, javafx/ et les exemples modifies ;
+  3. JavaFX 21 (SDK de Gluon, sinon Maven Central) dans javafx/ : les
+     versions 24 et plus sont incompatibles avec l'editeur de code ;
+  4. rasm (l'assembleur) est copie deja compile dans outils/rasm (Windows
+     64 bits, Linux x86_64) ; sur un autre processeur Linux (ARM...), il est
+     compile par construire-outils.sh (git, gcc : mot de passe administrateur).
+     Plus de Caprice32 ni de MSYS2 depuis la 0.8 : l'emulateur est integre ;
+  5. lanceur (lancer-gxstudio.sh / .bat), raccourci (menu des applications
+     sous Linux, Bureau sous Windows), puis lancement de GX Studio.
+
+Options (Linux : --dossier=CHEMIN ; Windows : --dossier CHEMIN)
+  --oui              repond oui a toutes les questions (salle de TP)
+  --dossier CHEMIN   installer ailleurs
+  --sans-outils      ne pas compiler rasm s'il ne tourne pas tel quel (plus
+                     tard : construire-outils.sh -d)
+  --sans-lancement   ne pas demarrer GX Studio a la fin
+  --desinstaller     supprimer le dossier de GX Studio et son raccourci
+                     (les projets ranges ailleurs et ~/.gxstudio sont gardes)
+
+ENSUITE
+  Fichier > Ouvrir un projet > exemples/CasseBrique, puis F5.
+  Emulateur seul (jouer a un .dsk ou un .cpr) : raccourci GX Studio -
+  Emulateur, ou dans le studio Ctrl+F5. F11 plein ecran, F12 menu.
+  Manuel de l'emulateur : doc/Emulateur_integre_GXStudio.pdf
+  Premier jeu pas a pas : doc/Tutoriel_casse_brique_GX.pdf
+  Documentation complete : doc/GX_Studio_documentation.pdf
+  Facultatif : SDCC (projets en C ; Windows : puis reparer-sdcc.bat en
+  administrateur) et ffmpeg (import MP3 / OGG / FLAC).
+  Facultatif (0.11.0, Linux) : CPCteleraNext, pour les projets "C avec
+  CPCteleraNext" (cartouches GX4000 / CPC+ avec banques, ou disquettes) :
+    git clone -b cpctelera_next https://github.com/Arnaud6128/cpctelera.git ~/cpcteleranext
+    cd ~/cpcteleranext && ./setup.sh
+  Documentation complete, chapitre 10.
+
+OU SONT LES FICHIERS UNE FOIS INSTALLE
+                      Linux                          Windows
+  GX Studio           ~/gxstudio                     %USERPROFILE%\GXStudio
+                                                     (ou C:\GXStudio)
+  programme           out/gxstudio.jar (emulateur integre et ses ROM dedans)
+  lanceur             lancer-gxstudio.sh             lancer-gxstudio.bat
+  raccourcis          menu des applications          Bureau : GX Studio.lnk,
+                      (GX Studio, GX Studio -        GX Studio - Emulateur.lnk
+                      Emulateur)
+  Java, JavaFX        java/, javafx/ (si installes par le pack)
+  rasm                outils/rasm/
+  manettes USB        /dev/input/js0 (rien a        outils\manette\manette.exe
+                      installer)
+  documentation       doc/*.pdf
+  modeles, exemples   templates/, exemples/
+  reglages            ~/.gxstudio/settings.properties
+                                                     %USERPROFILE%\.gxstudio\
+  vos projets         ~/Documents/GXStudio-projets   %USERPROFILE%\Documents\
+                                                     GXStudio-projets
+  Detail : doc/GX_Studio_documentation.pdf, section 1.5.

@@ -1,0 +1,16 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; un indice trouve : arpege do mi sol do (voie C)
+canal 1
+vitesse 0
+TONE C 239
+VOL C 12
+PAUSE 2500
+TONE C 190
+PAUSE 2500
+TONE C 159
+PAUSE 2500
+TONE C 119
+PAUSE 4000
+VOL C 8
+PAUSE 3000
+VOL C 0

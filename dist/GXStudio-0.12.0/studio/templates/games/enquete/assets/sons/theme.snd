@@ -1,0 +1,23 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; Theme du jeu : « Minuit au musee » (original). Re mineur.
+; Voie B : un battement de coeur a la basse (deux coups, puis silence), qui
+; s'emballe dans la seconde moitie. Voie A : une melodie rare et chromatique
+; (demi-tons, triton) qui rode dans les salles vides. La voie C reste libre
+; pour les bruitages. A 23:55, le jeu accelere la lecture (gx_sound_tempo).
+; Une croche = 75 tics (1/4 s) ; 16 mesures de 8 croches, 32 s en boucle.
+canal 0
+vitesse 51
+duree 75
+boucle
+volume A 10
+relache A 6
+volume B 13
+relache B 4
+A: A4*3 A#4 A4*4    -*8    F4*3 E4 D#4*4    -*8
+A: D5*2 C#5*2 A#4*4    A4*6 -*2    G#4*4 A4*4    -*8
+A: D5*3 D#5 D5*4    -*4 A4 A#4 A4 -    F5*3 E5 D#5*4    -*8
+A: G5*2 F5*2 D#5*2 C#5*2    D5*6 -*2    C#5*2 D5*2 C#5*2 A4*2    -*8
+B: D2 - D2 -*5    D2 - D2 -*5    D2 - D2 -*5    D2 - D2 -*5
+B: A#1 - A#1 -*5    A#1 - A#1 -*5    A1 - A1 -*5    A1 - A1 -*5
+B: D2 - D2 - D2 - D2 -    D2 - D2 - D2 - D2 -    D2 - D2 - D2 - D2 -    D2 - D2 - D2 - D2 -
+B: A#1 - A#1 - A#1 - A#1 -    A#1 - A#1 - A#1 - A#1 -    A1 - A1 - A1 - A1 -    A1 - A1 - A#1 - A1 -

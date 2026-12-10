@@ -1,0 +1,35 @@
+GX Studio 0.8.8 - code en RAM declare pour l'analyse de plantage
+================================================================
+
+SYMPTOME (Mini Wolf)
+  Au lancement (F5), arret immediat : « CALL vers une adresse hors du
+  programme : &86F9 (variable tr_jp) ». Le jeu n'a pourtant rien : tr_jp est
+  un « jp nnnn » que trace.asm ecrit en RAM puis appelle, pour entrer dans
+  les echelles recopiees en &9000 (ECH_MUR) et &9400 (ECH_FOND).
+  Sans rapport avec la bibliotheque son : l'ancien lib/plus/dma.asm donne le
+  meme arret (verifie).
+
+CAUSE
+  Les gardes de l'analyse de plantage (0.6.2) ne connaissent comme code que
+  les lignes assemblees par rasm. Du code ecrit ou recopie en RAM pendant
+  que le programme tourne est vu comme « hors du programme ».
+
+NOUVEAU
+  Declaration dans le source, n'importe ou dans src/ ou lib/ :
+      ; gx: code-ram tr_jp 3
+      ; gx: code-ram ECH_MUR ECH_MUR_LEN
+  debut et taille : etiquette ou nombre (#hex, &hex, decimal). Ces zones
+  sont ajoutees au code surveille par les gardes. La console de compilation
+  les liste (« code en RAM ») ; une etiquette inconnue est signalee dans
+  l'onglet Problemes.
+  Le rapport « CALL / JP vers une adresse hors du programme » en RAM
+  (&4000-&BFFF) rappelle cette declaration dans « A verifier ».
+
+VALIDATION
+  Mini Wolf avec les trois declarations : 6 000 images (2 min) de titre et
+  de jeu avec deplacements, gardes actives, aucun arret ; sans elles : arret
+  a l'image 224 en &86F9, comme chez l'utilisateur.
+
+DOCUMENTATION
+  Documentation de GX Studio (FR, EN), analyse de plantage : paragraphe
+  « Code ecrit ou recopie en RAM ».

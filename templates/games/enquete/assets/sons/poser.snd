@@ -1,0 +1,10 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; poser un objet : deux notes qui descendent (voie C)
+canal 1
+vitesse 0
+TONE C 106
+VOL C 11
+PAUSE 1600
+TONE C 160
+PAUSE 1600
+VOL C 0

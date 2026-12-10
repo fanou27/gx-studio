@@ -1,0 +1,33 @@
+GX Studio 0.8.5 - Sonic GX jouable : DMA et coupure d'ecran du CPC+
+====================================================================
+
+CORRIGE (emulateur integre, CPC+ / GX4000)
+  Trois erreurs trouvees sur Sonic GX en comparant avec une video du jeu
+  dans Caprice Forever ; le Caprice32 d'octobre 2026 les a aussi.
+  - Interruption du canal DMA 2 : son vecteur est (&6805 & &F8) | 0, qui vaut
+    0 quand le programme ecrit &00 en &6805. L'emulateur prenait ce 0 pour
+    « aucune source » et donnait le vecteur de l'interruption de ligne : la
+    routine du jeu n'etait jamais appelee, l'ecran titre de Sonic restait
+    fige sur un decor faux et le jeu ne demarrait pas (Asic.getInterruptVector).
+  - PAUSE n du DMA : dure maintenant n x (prediviseur + 1) lignes en tout,
+    l'instruction suivante s'execute sur la ligne ou la pause finit (une
+    ligne de trop avant). Sonic enchaine PAUSE 7 / INT pour changer l'adresse
+    de l'ecran toutes les 8 lignes : avec 9 lignes, les coupures glissaient
+    et le logo n'apparaissait pas (Asic.dmaCycle).
+  - Defilement vertical fin (&6804) : comme sur l'ASIC, MA passe a la rangee
+    suivante quand « ligne du caractere + defilement = R9 », et les dernieres
+    lignes de la rangee sont lues dans MA. Avant, elles etaient calculees par
+    adresse + 2 x R1, ce qui sautait une rangee apres une coupure d'ecran :
+    bande de points faux sous le decor de Green Hill (Crtc.rowEndRaster).
+
+VALIDATION
+  Sonic GX : avertissement, Condense Team, ecran titre (logo, ciel,
+  montagnes, eau), Green Hill Zone, jeu au joystick, comme dans la video.
+  Bomb Jack GX, Super Nino Jump, Outrun, ORGAMS, Casse-brique GX, Scroll8 GX,
+  Stellar Wings : images identiques a la 0.8.4 apres 15 et 40 millions
+  d'instructions.
+
+DOCUMENTATION
+  Manuel (FR, EN) : fidelite (ecarts voulus avec Caprice32 sur le CPC+),
+  limites. Fonctionnement interne : DMA (PAUSE, vecteur), defilement
+  vertical et coupure d'ecran.

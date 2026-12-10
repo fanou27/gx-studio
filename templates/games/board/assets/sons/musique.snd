@@ -1,0 +1,17 @@
+; Petit plateau (composition originale pour GX Studio)
+canal 0
+vitesse 32
+duree 32
+boucle
+volume A 11
+relache A 5
+volume B 9
+relache B 2
+A: G4 - B4 - D5 - B4 - C5 - A4 - F#4 - D4 -
+A: G4 - B4 - D5 - G5 - F#5 - D5 - A4 - - -
+A: E4 - G4 - C5 - G4 - D4 - F#4 - A4 - F#4 -
+A: G4 - B4 - A4 - F#4 - G4 - - - - - - -
+B: G2 - D3 - G2 - D3 - D2 - A2 - D2 - A2 -
+B: G2 - D3 - G2 - D3 - D2 - A2 - D2 - A2 -
+B: C3 - G2 - C3 - G2 - D2 - A2 - D2 - A2 -
+B: G2 - D3 - D2 - A2 - G2 - - - - - - -

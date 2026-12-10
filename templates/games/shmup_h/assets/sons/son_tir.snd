@@ -1,0 +1,16 @@
+; tir : petit zip qui descend (voie C)
+canal 1
+vitesse 0
+TONE C 60
+VOL C 12
+PAUSE 156
+TONE C 90
+VOL C 11
+PAUSE 156
+TONE C 130
+VOL C 9
+PAUSE 156
+TONE C 170
+VOL C 6
+PAUSE 156
+VOL C 0

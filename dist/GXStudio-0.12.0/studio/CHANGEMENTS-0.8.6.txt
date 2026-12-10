@@ -1,0 +1,32 @@
+GX Studio 0.8.6 - son DMA sans blocage (CPC+), rapport de plantage copiable
+=========================================================================
+
+CORRIGE : lib/plus/dma.asm (bibliotheque des projets CPC+ / GX4000)
+  Symptome : jeu fige (Casse-Brique C, apres une balle perdue puis un
+  rebond) ; l'analyse de plantage montre l'interruption raster qui revient
+  sans fin, le programme ne s'execute plus.
+  Cause : dma_play et dma_stop reecrivaient le registre DCSR (&6C0F) a partir
+  de dma_en, une copie en RAM des canaux lances. Un son qui se termine (STOP)
+  coupe son canal tout seul, mais son bit restait a 1 dans dma_en. Au son
+  suivant sur un AUTRE canal, la reecriture du DCSR relancait le canal
+  termine juste apres son STOP : il consommait les STOP de reserve, puis les
+  listes des autres sons, puis la RAM jusqu'a la pile, lue comme des
+  instructions DMA. Un mot de la pile valant « INT » (&4DBF) a declenche une
+  interruption DMA que le gestionnaire raster n'acquitte pas : elle revenait
+  apres chaque EI, jeu fige. Le Z80 n'y est pour rien et la vraie console fait
+  pareil (la 0.8.3 et les precedentes ne l'auraient pas montre : l'emulateur
+  n'acquittait pas encore l'ASIC en mode IM 1).
+  Correction : les canaux en marche sont relus dans le DCSR (bits 0-2) avant
+  de le reecrire, et les bits 4-6 sont mis a 1 pour effacer toute
+  interruption DMA en attente. dma_en suit l'etat reel.
+  Projets existants : Projet > Mettre a jour la bibliotheque (lib/), puis
+  recompiler. Exemples du studio mis a jour.
+  Validation : Casse-Brique C joue automatiquement, raquette sous la balle,
+  pertes de balle et nouvelles parties : fige a l'image 9 216 avant, aucun
+  blocage en 200 000 images (plus d'une heure de jeu) apres.
+
+NOUVEAU : onglet Plantage
+  - Bouton « Copier le rapport » en haut de l'onglet.
+  - Selection de lignes (Maj / Ctrl + clic, Ctrl+A) puis Ctrl+C ; clic droit :
+    copier la selection, copier tout le rapport, tout selectionner.
+  Documentation de GX Studio (FR, EN), 4.x : paragraphe sur la copie.

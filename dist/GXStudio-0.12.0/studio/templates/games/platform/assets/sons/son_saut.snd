@@ -1,0 +1,17 @@
+; saut : son qui monte (voie C)
+canal 1
+vitesse 0
+TONE C 300
+VOL C 12
+PAUSE 156
+TONE C 250
+PAUSE 156
+TONE C 200
+PAUSE 156
+TONE C 160
+VOL C 9
+PAUSE 156
+TONE C 130
+VOL C 6
+PAUSE 156
+VOL C 0

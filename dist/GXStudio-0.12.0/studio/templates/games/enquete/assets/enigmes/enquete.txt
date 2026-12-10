@@ -1,0 +1,159 @@
+# =============================================================================
+# {{NAME}} - assets/enigmes/enquete.txt : l'enquête (objets, indices, règles, décors, fins).
+# Lu avant chaque compilation par lib/aventure/outils/GenEnigmes.java, qui en fait les tables
+# du moteur d'aventure (lib/aventure/aventure.c). Le plan des salles : assets/salles/salles.txt.
+# Ce fichier s'ouvre dans l'ÉDITEUR D'ÉNIGMES de GX Studio (formulaires, zones dessinées sur
+# l'image de la salle) ; on peut aussi l'écrire à la main, comme ici.
+#
+# Positions : 1/8 de case, de 0 à 63 (x vers l'est, y vers le sud), comme dans salles.txt.
+# Une clé qui revient (intro, long, victoire, si, alors...) ajoute une ligne ou un élément.
+# \n dans un texte : passer à la ligne. Les messages du panneau : 2 lignes de 40 caractères.
+#
+# L'histoire de départ, à remplacer par la vôtre (3 salles, 2 objets, 2 indices) :
+#   1. Prendre la lampe dans le hall (Tir 1) : le poste de garde est noir.
+#   2. Poste de garde : Tir 2 devant les écrans -> indice « caméras » (le code et la cachette).
+#   3. Hall : Tir 2 devant le guichet -> la clé apparaît.
+#   4. La porte nord du hall s'ouvre avec la clé (une grille la ferme : un décor).
+#   5. Salle du coffre : Tir 2 devant le coffre, code 2247 -> victoire.
+# =============================================================================
+
+[jeu]
+titre = MON ENQUÊTE
+intro = Le musée, 23 heures.
+intro =
+intro = Une alarme a sonné dans la salle du
+intro = coffre, puis plus rien. Le gardien de
+intro = nuit a disparu. Vous avez une heure
+intro = avant l'arrivée de la police pour
+intro = retrouver ce qui a été volé... ou ce
+intro = qui ne l'a pas encore été.
+duree = 60                          # minutes de jeu (23:00 -> minuit)
+images_par_minute = 3000 2000 1250  # Facile, Normal, Difficile (50 images = 1 seconde)
+lampe = lampe                       # l'objet qui éclaire les salles noires
+noir = Il fait noir. Il faudrait une lampe...
+rien = Rien d'intéressant ici.
+clignotant = 100 40                 # « clignotant » : vrai 100 images, faux 40 images
+points = 200 100 20 2               # par indice, par drapeau, par salle vue, par seconde restante
+tempo = 51                          # vitesse de la musique (plus petit = plus vite)
+tempo_urgence = 55 33               # à partir de 23:55
+code_titre = Le coffre. CODE :
+code_penalite = 5
+code_faux = Mauvais code ! L'alarme repart :\ncinq minutes de moins.
+code_renonce = Vous reculez.
+
+[fins]
+victoire_heure = Le coffre est ouvert à 23:
+victoire = Dedans, le gardien a laissé un mot :
+victoire = « Bravo, vous avez réussi l'épreuve
+victoire = du nouveau gardien de nuit ! »
+victoire_fin = Bienvenue dans l'équipe !
+minuit_message = MINUIT. La police arrive...\nTrop tard.
+minuit_titre = MINUIT
+minuit = Le coffre est resté fermé.
+minuit = Le mystère reste entier.
+
+[drapeaux]
+cle_trouvee             # la clé est sortie du guichet
+grille = sans score     # la grille a coulissé (son joué une fois)
+coffre_vu = sans score  # on s'est approché du coffre
+
+[objets]
+# nom = texte du panneau ; sprite (assets/sprites) ; salle S X Y (ou caché)
+lampe = Lampe torche ; o_lampe ; salle 1 20 30
+cle = Clé ; o_cle ; caché
+
+# ------------------------------------------------------------------ les indices (carnet)
+[indice cameras]
+titre = Les images des caméras
+court = Caméra 3 : le gardien cache une clé\nsous le guichet du hall. Il est 22:47.
+long = Les caméras du poste de garde :
+long = - 22 h 47 : le gardien glisse une clé
+long =   sous le guichet du hall ;
+long = - il note l'heure sur un papier, puis
+long =   ferme le coffre avec ce papier.
+long = (L'heure serait-elle le code ?)
+
+[indice papier]
+titre = Le papier du guichet
+court = Sur un papier : « l'heure de la clé ».\nL'heure de la caméra 3 ?
+long = Un papier, sous la clé :
+long = « Le code du coffre ? L'heure où j'ai
+long = caché cette clé. »
+
+# ------------------------------------------------------------------ Tir 2 : examiner, utiliser
+# Dans une salle, les règles « tir2 » sont essayées dans l'ordre : la première qui convient agit.
+[règle les caméras]
+salle = 3
+quand = tir2 zone 2 2 34 46
+alors = indice cameras
+
+[règle la clé sous le guichet]
+salle = 1
+quand = tir2 zone 24 24 47 47
+si = indice cameras
+si = non drapeau cle_trouvee
+alors = drapeau cle_trouvee
+alors = apparait cle
+alors = indice papier
+
+[règle le guichet]
+salle = 1
+quand = tir2 zone 24 24 47 47
+alors = message Le guichet de l'accueil. Rien de\nspécial... à première vue.
+
+[règle le coffre]
+salle = 2
+quand = tir2 zone 14 14 50 50
+alors = code 2247
+alors = victoire
+
+# ------------------------------------------------------------------ portes fermées
+# « quand = sortie N5 » : quand le héros pousse cette porte. Toutes les règles qui conviennent
+# agissent ; « bloque » l'empêche de passer.
+[règle la grille s'ouvre]
+salle = 1
+quand = sortie N5
+si = possede cle
+si = non drapeau grille
+alors = drapeau grille
+alors = son grille
+
+[règle la grille est fermée]
+salle = 1
+quand = sortie N5
+si = non possede cle
+alors = message Une grille ferme la salle du coffre.\nIl faut une clé.
+alors = bloque
+
+# ------------------------------------------------------------------ en marchant
+# « quand = position zone ... » : à chaque image où le héros est dans la zone (pièges,
+# surprises). Ici, une seule fois grâce au drapeau.
+[règle devant le coffre]
+salle = 2
+quand = position zone 8 8 56 56
+si = non drapeau coffre_vu
+alors = drapeau coffre_vu
+alors = son bip
+alors = message Le coffre ! Un clavier à quatre\nchiffres. Tir 2 pour essayer un code.
+
+# ------------------------------------------------------------------ le temps
+[règle 23 h 55]
+quand = heure 55
+alors = message 23 h 55 ! Plus que cinq minutes...
+
+# ------------------------------------------------------------------ décors (sprites)
+# position = point du mode 0 (0-159) et ligne (0-143) du coin haut gauche du sprite.
+[décor la grille]
+salle = 1
+images = x_grille
+position = 109 55
+zoom = 2x2
+si = non possede cle
+
+# ------------------------------------------------------------------ encres qui changent
+# (aucune ici) Exemple : une encre de la salle qui clignote, comme les lasers d'un musée :
+# [encre le voyant]
+# salle = 2
+# encre = 13
+# couleur = F11
+# si = clignotant

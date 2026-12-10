@@ -19,8 +19,21 @@ public class Project {
     public int ramKb = 64;
     public int screenMode = 1;
     public String mainFile = "src/main.asm";
+    /**
+     * Commande lancee avant chaque compilation, depuis le dossier du projet (0.11.4) : un outil
+     * du projet qui fabrique des sources a partir de ressources (ex. java outils/GenSalles.java).
+     * {java} est remplace par le java qui fait tourner le studio. Vide : rien.
+     */
+    public String beforeBuild = "";
     /** definitions -D passees a rasm (mise au point), ex. "GOD_MODE=1". */
     public String defines = "";
+    /**
+     * Moteur du projet (0.11.0) : "" = bibliotheque de GX Studio (rasm, SDCC traduit pour rasm) ;
+     * "cpctelera" = projet CPCteleraNext (Makefile de CPCtelera : SDCC 4.6, sdasz80, cartouche
+     * .cpr par cpct_mkcart ou disquette .dsk), construit par make.
+     */
+    public String engine = "";
+    public static final String CPCT = "cpctelera";
 
     public Project(Path dir) { this.dir = dir; }
 
@@ -34,6 +47,8 @@ public class Project {
         p.screenMode = Integer.parseInt(pr.getProperty("mode", p.target.plus ? "1" : "0"));
         p.mainFile = pr.getProperty("main", p.mainFile);
         p.defines = pr.getProperty("defines", "");
+        p.engine = pr.getProperty("engine", "").trim();
+        p.beforeBuild = pr.getProperty("avant_compilation", "").trim();
         p.fixRam();
         return p;
     }
@@ -45,7 +60,9 @@ public class Project {
                 + "ram=" + ramKb + "\n"
                 + "mode=" + screenMode + "\n"
                 + "main=" + esc(mainFile) + "\n"
-                + "defines=" + esc(defines) + "\n";
+                + "defines=" + esc(defines) + "\n"
+                + (engine.isEmpty() ? "" : "engine=" + esc(engine) + "\n")
+                + (beforeBuild.isEmpty() ? "" : "avant_compilation=" + esc(beforeBuild) + "\n");
         Files.writeString(dir.resolve(FILE), t, StandardCharsets.UTF_8);
     }
 
@@ -67,7 +84,34 @@ public class Project {
 
     public Path assets(String kind) { return dir.resolve("assets").resolve(kind); }
     public Path build() { return dir.resolve("build"); }
-    public Path output() { return build().resolve(shortName().toLowerCase(Locale.ROOT) + "." + target.outputExt()); }
+    public Path output() {
+        if (isCpct()) return dir.resolve(cpctName() + "." + target.outputExt());   // ecrit par le Makefile de CPCtelera
+        return build().resolve(shortName().toLowerCase(Locale.ROOT) + "." + target.outputExt());
+    }
+
+    /** Projet CPCteleraNext (0.11.0) ? */
+    public boolean isCpct() { return CPCT.equals(engine); }
+
+    /** PROJNAME de cfg/build_config.mk (CPCtelera) : nom du .cpr / .dsk ; a defaut, le nom du dossier. */
+    public String cpctName() {
+        try {
+            for (String l : Files.readAllLines(dir.resolve("cfg/build_config.mk"), StandardCharsets.ISO_8859_1)) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\s*PROJNAME\\s*:?=\\s*(\\S+)").matcher(l);
+                if (m.find()) return m.group(1);
+            }
+        } catch (IOException ignored) { }
+        return dir.getFileName().toString();
+    }
+
+    /**
+     * Nom a donner a RUN" pour lancer le jeu. Projet GX Studio : shortName(). Projet CPCtelera :
+     * le binaire de la disquette s'appelle PROJNAME.BIN, coupe a 8 caracteres en majuscules.
+     */
+    public String runName() {
+        if (!isCpct()) return shortName();
+        String s = cpctName().toUpperCase(Locale.ROOT);
+        return s.length() > 8 ? s.substring(0, 8) : s;
+    }
 
     /** Fichiers d'un type d'asset, tries par nom (l'ordre donne les numeros). */
     public List<Path> list(String kind, String ext) throws IOException {

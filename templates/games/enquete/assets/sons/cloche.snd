@@ -1,0 +1,11 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; les douze coups de minuit : cloche grave (la2 + mi4 en harmonique, voies A et B)
+canal 0
+vitesse 51
+duree 150
+volume A 13
+relache A 4
+volume B 9
+relache B 2
+A: A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 A2 A2*3
+B: E4 E4 E4 E4 E4 E4 E4 E4 E4 E4 E4 E4*3

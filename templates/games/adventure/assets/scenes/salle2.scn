@@ -1,0 +1,8 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type adventure
+carte salle2
+objet joueur 100 112
+objet chose 380 116 nom="LIVRE" texte="LE CARNET DE VOYAGE ! FIN DE LA DEMO." image=livre
+zone marche 0 100 640 60
+zone regard 256 24 320 64 nom="ETAGERES" texte="DES CENTAINES DE LIVRES POUSSIEREUX."
+zone sortie 64 32 64 56 scene=salle1 x=480 y=112 besoin=""

@@ -1,0 +1,17 @@
+; Ascension (composition originale pour GX Studio)
+canal 0
+vitesse 34
+duree 34
+boucle
+volume A 11
+relache A 5
+volume B 9
+relache B 2
+A: A4 - - C5 E5 - D5 C5 B4 - - - G4 - A4 -
+A: A4 - - C5 E5 - G5 E5 D5 - - - C5 - B4 -
+A: F4 - A4 - C5 - - - B4 - G4 - E4 - - -
+A: F4 - A4 - C5 - B4 A4 G#4 - - - A4 - - -
+B: A2 - A3 - A2 - A3 - G2 - G3 - G2 - G3 -
+B: A2 - A3 - A2 - A3 - G2 - G3 - E2 - E3 -
+B: F2 - F3 - F2 - F3 - G2 - G3 - G2 - G3 -
+B: F2 - F3 - E2 - E3 - A2 - A3 - A2 - - -

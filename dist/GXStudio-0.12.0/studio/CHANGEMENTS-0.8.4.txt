@@ -1,0 +1,47 @@
+GX Studio 0.8.4 - CPC+ / GX4000 : sprites et ASIC plus fideles
+================================================================
+
+CORRIGE
+  Sprites materiels du CPC+ dessines au fil du balayage, caractere par
+  caractere, comme le fait l'ASIC (Asic.spriteSpan, appele par
+  Crtc.render), au lieu d'etre dessines a la fin de l'image :
+  - position, loupe, points et couleurs pris au moment ou le faisceau
+    passe : le multiplexage fonctionne, meme quand un jeu deplace un
+    sprite plusieurs fois sur la meme ligne (Bomb Jack GX) ;
+  - origine des coordonnees prise sur le balayage reel : X = 0 au premier
+    caractere affiche, Y = 0 a la premiere ligne affichee. Avant, l'origine
+    etait fixe (x = 64) : Bomb Jack GX (R1 = 32, R2 = 42, ecran qui
+    commence a x = 128) affichait sa colonne de bombes de gauche dans le
+    bord. Les sprites etaient aussi une ligne trop haut ;
+  - sprites limites a la zone affichee (R1 caracteres, bord etendu).
+  Corrections de l'ASIC reprises du Caprice32 d'octobre 2026 (tests
+  « Arnold Acid » faits sur la vraie machine) :
+  - registre DCSR (&6C0F) recopie sur &6C00-&6C0F, bits des canaux DMA
+    effaces quand un canal s'arrete, bit 7 a l'interruption raster ;
+  - interruptions DMA acquittees aussi en mode IM 1 ;
+  - bus flottant du CPC+ : un IN sans peripherique et une lecture d'un
+    trou de la page des registres ASIC rendent l'octet en PC-1 ;
+  - le Gate Array prend aussi l'octet lu par un IN ;
+  - couleur ecrite par le Gate Array recopiee dans la palette de l'ASIC ;
+  - au demarrage : page 1 de la cartouche en ROM haute, niveau cassette
+    haut, registre de controle du PPI a &9B ;
+  - registres des sprites jusqu'a &607F, octets de poids fort etendus.
+
+VALIDATION
+  Images comparees a la 0.8.3 apres 15 millions d'instructions :
+  - Outrun, Orgams : identiques ;
+  - Nino, Casse-briques, Scroll8 GX : sprites une ligne plus bas
+    (nouvel alignement, a verifier sur la vraie machine) ;
+  - Stellar Wings : la formation ennemie est maintenant visible ;
+  - Bomb Jack GX : ecran et HUD corrects.
+  Vitesse inchangee (environ 1 000 images/s sans fenetre).
+
+CONNU
+  Sonic GX : le decor de l'ecran titre est faux apres les trois premieres
+  rangees ; le Caprice32 d'octobre 2026 donne exactement la meme image.
+  Il faut une reference de la vraie machine pour trouver la cause.
+
+DOCUMENTATION
+  Fonctionnement interne, 5.4 et 10 : sprites au fil du balayage, ecart
+  volontaire avec le Caprice32 du studio sur le CPC+. Manuel (FR, EN) :
+  limites, ligne CPC+.

@@ -1,0 +1,527 @@
+/*
+ * GX Studio - emulateur CPC integre : CRTC 6845, moniteur et rendu de l'image.
+ * Portage Java de src/crtc.cpp de Caprice32 ((c) 1997-2004 Ulrich Doewich, GPL v2), avec les
+ * modifications GX Studio (comparaison PRI sur 8 bits, defilement fin du CPC+).
+ * Le CRTC avance d'un caractere (1 us) a chaque appel de cycle() ; les interruptions du Gate
+ * Array (toutes les 52 lignes, VSYNC) sont produites ici, comme dans Caprice32.
+ */
+package fr.gxstudio.emu;
+
+final class Crtc {
+    static final int MAX_SYNC_DEC = 80, MAX_SYNC_INC = 80, MAX_DRAWN = 270;
+    static final int MIN_VHOLD = 250, MAX_VHOLD = 380, MID_VHOLD = 295, MIN_VHOLD_RANGE = 46, MAX_VHOLD_RANGE = 74;
+    /** largeur de l'image produite (48 caracteres de 16 points) */
+    static final int SCR_W = 768, SCR_H = MAX_DRAWN;
+
+    private final Cpc cpc;
+
+    // ---- t_CRTC
+    int requested_addr, next_addr, addr, next_address, scr_base, char_count, line_count, raster_count;
+    int hsw, hsw_count, vsw, vsw_count;
+    int flag_hadhsync, flag_inmonhsync, flag_invsync, flag_invta, flag_newscan, flag_reschar, flag_resframe,
+            flag_resnext, flag_resscan, flag_resvsync, flag_startvta;
+    int last_hend, reg5, r7match, r9match, hstart, hend;
+    int charInstMR, charInstSL;              // 0 NoChar, 1 CharMR1/CharSL1, 2 CharMR2/CharSL2
+    int reg_select;
+    final int[] registers = new int[18];
+    int split_addr, split_sl, sl_count, interrupt_sl;
+    static final int NOCHAR = 0, CHAR1 = 1, CHAR2 = 2;
+
+    // ---- t_VDU
+    int vduScrln, vduScanline, vduFlagDrawing, vduFrameCompleted;
+
+    // ---- flags1 / new_dt
+    int monVSYNC, inHSYNC, DISPTIMG, HDSPTIMG;
+    int NewDISPTIMG, NewHDSPTIMG;
+
+    int LastPreRend;
+    int MinVSync, MaxVSync;
+    int iMonHSPeakPos, iMonHSStartPos, iMonHSEndPos, iMonHSPeakToStart, iMonHSStartToPeak, iMonHSEndToPeak, iMonHSPeakToEnd;
+    int HorzPos, MonHSYNC, MonFreeSync;
+    int HSyncDuration, MinHSync, MaxHSync;
+    int HadP;
+    int PosShift, HorzChar, HorzMax;
+
+    int[] ModeMap;
+    final int[] HorzPix = new int[49];
+    final byte[] RendBuff = new byte[800];
+    int RendWid, RendOut, RendStart, RendPos;     // indices dans HorzPix / RendBuff
+    final int[] MAXlate = new int[0x7400];
+    int preRender;                                // 0 normal, 1 bord, 2 synchro
+    static final int PR_NORMAL = 0, PR_BORDER = 1, PR_SYNC = 2;
+
+    // ---- image : un point par point haute resolution, une ligne par ligne du moniteur
+    final int[] screen = new int[SCR_W * SCR_H];
+    int scrBase, scrPos;                          // indices dans screen
+
+    Crtc(Cpc cpc) { this.cpc = cpc; init(); }
+
+    private int flags1() { return (monVSYNC & 0xFF) | ((inHSYNC & 0xFF) << 8) | ((DISPTIMG & 0xFF) << 16) | ((HDSPTIMG & 0xFF) << 24); }
+
+    void updateSkew() {
+        NewHDSPTIMG |= 0x02;
+        int skew = (registers[8] >> 4) & 3;
+        if (skew == 3) {
+            NewHDSPTIMG &= 0xfd;
+        } else {
+            hstart = skew;
+            hend = hstart + registers[1];
+        }
+        if (cpc.asic.extend_border) hstart++;
+    }
+
+    private void changeMode() {
+        if (flag_hadhsync != 0) {
+            flag_hadhsync = 0;
+            cpc.gaScrMode = cpc.gaRequestedScrMode;
+            ModeMap = MODE_MAPS[cpc.gaScrMode];
+        }
+    }
+
+    private void endVduHsync() {
+        int temp;
+        flag_inmonhsync = 0;
+        iMonHSPeakToEnd = iMonHSPeakPos;
+        if (HadP != 0) {
+            HadP = 0;
+            if (iMonHSPeakPos >= iMonHSStartPos) {
+                temp = iMonHSEndPos - HSyncDuration;
+                if (temp < MonFreeSync) {
+                    if (MonFreeSync != MinHSync) MonFreeSync--;
+                } else if (temp > MonFreeSync) {
+                    if (MonFreeSync != MaxHSync) MonFreeSync++;
+                }
+                temp = iMonHSPeakToEnd - iMonHSEndToPeak;
+                if (temp < 0) {
+                    temp = -temp;
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_INC) temp = MAX_SYNC_INC;
+                    MonHSYNC = MonFreeSync + temp;
+                    if (MonHSYNC > MaxHSync) MonHSYNC = MaxHSync;
+                } else {
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_DEC) temp = MAX_SYNC_DEC;
+                    MonHSYNC = MonFreeSync - temp;
+                    if (MonHSYNC < MinHSync) MonHSYNC = MinHSync;
+                }
+            } else {
+                temp = iMonHSStartToPeak - iMonHSPeakToEnd;
+                if (temp == 0) {
+                    MonHSYNC = MonFreeSync;
+                } else if (temp < 0) {
+                    temp = -temp;
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_INC) temp = MAX_SYNC_INC;
+                    MonHSYNC = MonFreeSync + temp;
+                    if (MonHSYNC > MaxHSync) MonHSYNC = MaxHSync;
+                } else {
+                    if (temp > iMonHSStartPos) temp = iMonHSStartPos;
+                    temp >>= 3;
+                    if (temp == 0) temp++;
+                    if (temp > MAX_SYNC_DEC) temp = MAX_SYNC_DEC;
+                    MonHSYNC = MonFreeSync - temp;
+                    if (MonHSYNC < MinHSync) MonHSYNC = MinHSync;
+                }
+            }
+        }
+        iMonHSEndPos = 0;
+    }
+
+    void matchLineCount() {
+        if (line_count == registers[6]) NewDISPTIMG = 0;
+        if (line_count == registers[7]) {
+            if (last_hend >= 2) {
+                if (r7match == 0) {
+                    flag_resvsync = 0;
+                    if (flag_invsync == 0) {
+                        vsw_count = 0;
+                        flag_invsync = 1;
+                        monVSYNC = 26;
+                        cpc.gaHsCount = 2;
+                    }
+                }
+            }
+            r7match = 1;
+        } else {
+            r7match = 0;
+        }
+    }
+
+    private void reloadAddr() {
+        if (line_count == 0) {
+            NewDISPTIMG = 0xff;
+            addr = next_addr = requested_addr;
+        }
+        matchLineCount();
+    }
+
+    private void restartFrame() {
+        flag_invta = 0; flag_resframe = 0; flag_resscan = 0; flag_reschar = 0;
+        raster_count = 0; scr_base = 0; line_count = 0; sl_count = 0;
+        reloadAddr();
+    }
+
+    /** comparaison PRI sur 9 bits (variable CAP32_PRI_9BITS du Caprice32 du studio) */
+    static boolean pri9 = System.getenv("CAP32_PRI_9BITS") != null;
+
+    private void matchHsw() {
+        if (hsw_count == hsw) {
+            cpc.gaSlCount = (cpc.gaSlCount + 1) & 0xFF;
+            if (cpc.gaSlCount == 52) {
+                if (interrupt_sl == 0) cpc.z80.int_pending = 1;
+                cpc.gaSlCount = 0;
+            }
+            if ((pri9 ? sl_count : (sl_count & 0xFF)) == interrupt_sl && interrupt_sl != 0) {
+                cpc.z80.int_pending = 1;
+                cpc.asic.raster_int_pending = true;
+                cpc.mem[cpc.REGPAGE + 0x2C0F] |= (byte) 0x80;
+            }
+            if (cpc.gaHsCount != 0) {
+                cpc.gaHsCount--;
+                if (cpc.gaHsCount == 0) {
+                    if (cpc.gaSlCount >= 32 && interrupt_sl == 0) cpc.z80.int_pending = 1;
+                    cpc.gaSlCount = 0;
+                }
+            }
+            inHSYNC = 0;
+            if (monVSYNC != 0) monVSYNC--;
+            changeMode();
+            if (flag_inmonhsync != 0) endVduHsync();
+        } else {
+            hsw_count = (hsw_count + 1) & 15;
+            if (hsw_count == 3) {
+                flag_inmonhsync = 1;
+                iMonHSStartPos = 0;
+                iMonHSPeakToStart = iMonHSPeakPos;
+                cpc.asic.dmaCycle();
+            } else if (hsw_count == 7) {
+                changeMode();
+                endVduHsync();
+            }
+        }
+    }
+
+    private void charSL() {
+        if (charInstSL == CHAR1) charInstSL = CHAR2;
+        else if (charInstSL == CHAR2) { reg5 = registers[5]; charInstSL = NOCHAR; }
+    }
+
+    private void charMR() {
+        if (charInstMR == CHAR1) {
+            if (raster_count == registers[9] && line_count == registers[4]) {
+                flag_invta = 0;
+                flag_startvta = 1;
+            } else {
+                flag_startvta = 0;
+            }
+            charInstMR = CHAR2;
+        } else if (charInstMR == CHAR2) {
+            if (flag_startvta != 0) {
+                if (line_count == registers[4]) {
+                    if (registers[5] == 0) flag_resnext = 1;
+                }
+            }
+            charInstMR = NOCHAR;
+        }
+    }
+
+    private void frameFinished() {
+        vduFrameCompleted = 1;
+        vduScrln = -(((vduScanline - MIN_VHOLD) + 1) >> 1);
+        vduScanline = 0;
+        vduFlagDrawing = 0;
+    }
+
+    // ---------------------------------------------------------------- pre-rendu (RendBuff)
+    private void putInt(int pos, int v) {
+        RendBuff[pos] = (byte) v; RendBuff[pos + 1] = (byte) (v >> 8);
+        RendBuff[pos + 2] = (byte) (v >> 16); RendBuff[pos + 3] = (byte) (v >> 24);
+    }
+    private void prerenderBorder() {
+        for (int i = 0; i < 4; i++) { putInt(RendPos, 0x10101010); RendPos += 4; }
+    }
+    private void prerenderSync() {
+        for (int i = 0; i < 4; i++) { putInt(RendPos, 0x11111111); RendPos += 4; }
+    }
+    private int ramByte(int videoAddress) {
+        // pbRAM[-1] existe dans Caprice32 (octet avant la RAM) : vaut 0
+        if (videoAddress < 0) return 0;
+        return cpc.mem[videoAddress] & 0xFF;
+    }
+    private void prerenderNormal() {
+        int b = ramByte(next_address);
+        putInt(RendPos, ModeMap[b * 2]); putInt(RendPos + 4, ModeMap[b * 2 + 1]);
+        b = ramByte(next_address + 1);
+        putInt(RendPos + 8, ModeMap[b * 2]); putInt(RendPos + 12, ModeMap[b * 2 + 1]);
+        RendPos += 16;
+    }
+    static int shiftLittleEndianDwordTriplet(int val1, int val2, int val3, int byteShift) {
+        if (byteShift == 0) return val3;
+        if (byteShift == 4) return val2;
+        if (byteShift >= 8) return val1;
+        if (byteShift < 4) {
+            int bitShift = 8 * byteShift;
+            return (val3 << bitShift) | (val2 >>> (32 - bitShift));
+        }
+        int bitShift = 8 * (byteShift - 4);
+        return (val2 << bitShift) | (val1 >>> (32 - bitShift));
+    }
+    private void prerenderNormalPlus() {
+        Asic asic = cpc.asic;
+        int byteOffset = asic.hscroll / 8;
+        int byteShift = asic.hscroll % 8;
+        int na = next_address;
+        if (asic.vscroll != 0) {
+            if (raster_count + asic.vscroll <= registers[9]) {
+                na += asic.vscroll * 0x0800;
+            } else {
+                na = (na & ~0x7FF) | ((na + 2 * registers[1]) & 0x7FF);
+                na -= ((registers[9] + 1 - asic.vscroll) * 0x0800);
+            }
+        }
+        int b1 = ramByte(na - byteOffset - 1);
+        int b2 = ramByte(na - byteOffset);
+        int val1 = ModeMap[b1 * 2], val2 = ModeMap[b1 * 2 + 1], val3 = ModeMap[b2 * 2], val4 = ModeMap[b2 * 2 + 1];
+        putInt(RendPos, shiftLittleEndianDwordTriplet(val1, val2, val3, byteShift));
+        putInt(RendPos + 4, shiftLittleEndianDwordTriplet(val2, val3, val4, byteShift));
+        b1 = ramByte(na - byteOffset + 1);
+        val1 = ModeMap[b2 * 2]; val2 = ModeMap[b2 * 2 + 1]; val3 = ModeMap[b1 * 2]; val4 = ModeMap[b1 * 2 + 1];
+        putInt(RendPos + 8, shiftLittleEndianDwordTriplet(val1, val2, val3, byteShift));
+        putInt(RendPos + 12, shiftLittleEndianDwordTriplet(val2, val3, val4, byteShift));
+        RendPos += 16;
+    }
+    private void setPrerender() {
+        LastPreRend = flags1();
+        if (LastPreRend == 0x03ff0000) preRender = PR_NORMAL;
+        else if ((LastPreRend & 0xFFFF) == 0) preRender = PR_BORDER;
+        else preRender = PR_SYNC;
+    }
+    private void render() {
+        int count = HorzPix[RendWid++] & 0xFF;
+        int[] pal = cpc.gaPalette;
+        int dst = scrPos;
+        int src = RendOut;
+        while (count-- > 0) {
+            int c = pal[RendBuff[src++] & 0xFF];
+            if (dst >= 0 && dst < screen.length) screen[dst] = c;
+            dst++;
+        }
+        RendOut = src;
+        scrPos = dst;
+    }
+
+    // ---------------------------------------------------------------- un caractere (crtc_cycle)
+    void cycle(int repeat) {
+        while (repeat > 0) {
+            if (vduFlagDrawing != 0) {
+                if (HorzChar < HorzMax) {
+                    if (flags1() != LastPreRend) setPrerender();
+                    if (preRender == PR_NORMAL) { if (cpc.plus) prerenderNormalPlus(); else prerenderNormal(); }
+                    else if (preRender == PR_BORDER) prerenderBorder();
+                    else prerenderSync();
+                    render();
+                }
+            }
+            next_address = MAXlate[(addr + char_count) & 0x73ff] | scr_base;
+            DISPTIMG = NewDISPTIMG; HDSPTIMG = NewHDSPTIMG;
+
+            iMonHSStartPos += 0x100;
+            iMonHSEndPos += 0x100;
+            iMonHSPeakPos += 0x100;
+            HorzPos += 0x100;
+            HorzChar = (HorzChar + 1) & 0xFF;
+            if (HorzPos >= MonHSYNC) {
+                if (vduFlagDrawing != 0) scrBase += SCR_W;
+                HadP = 1;
+                iMonHSPeakPos = HorzPos - MonHSYNC;
+                iMonHSStartToPeak = iMonHSStartPos - iMonHSPeakPos;
+                iMonHSEndToPeak = iMonHSEndPos - iMonHSPeakPos;
+                HorzPos = iMonHSPeakPos - HSyncDuration;
+
+                HorzChar = (HorzPos >> 8) & 0xFF;
+                int val = (HorzPos & 0xf0) >> PosShift;
+                if (val == 0) {
+                    HorzMax = 48;
+                    HorzPix[0] = HorzPix[1];
+                    RendPos = RendStart;
+                    HorzChar = (HorzChar - 1) & 0xFF;
+                } else {
+                    RendPos = val;
+                    int tmp = RendStart - RendPos;
+                    HorzPix[48] = tmp & 0xFF;
+                    HorzPix[0] = (HorzPix[1] - tmp) & 0xFF;
+                    HorzMax = 49;
+                }
+                RendOut = RendStart;
+                RendWid = 0;
+                scrPos = scrBase;
+                vduScrln++;
+                vduScanline++;
+                if (Integer.compareUnsigned(vduScrln, MAX_DRAWN) >= 0) vduFlagDrawing = 0;
+                else vduFlagDrawing = 1;
+            }
+
+            if (char_count == registers[0]) {
+                last_hend = char_count;
+                flag_newscan = 1;
+                char_count = 0;
+            } else {
+                char_count = (char_count + 1) & 255;
+            }
+
+            if (char_count == registers[0]) {
+                flag_reschar = raster_count == registers[9] ? 1 : 0;
+                if (flag_resnext != 0) { flag_resnext = 0; flag_resframe = 1; }
+                if (flag_startvta != 0) { flag_startvta = 0; flag_invta = 1; }
+                if (flag_invta != 0) {
+                    flag_resscan = (raster_count == registers[9] && line_count == registers[4]) ? 1 : 0;
+                }
+            }
+
+            if (char_count == registers[1]) {
+                if (raster_count == registers[9]) next_addr = addr + char_count;
+            }
+
+            if (inHSYNC == 0) {
+                if (char_count == registers[2]) {
+                    inHSYNC = 0xff;
+                    flag_hadhsync = 1;
+                    hsw_count = 0;
+                    matchHsw();
+                }
+            } else {
+                matchHsw();
+            }
+
+            charSL();
+            charMR();
+
+            if (flag_newscan != 0) {
+                flag_newscan = 0;
+                if (split_sl != 0 && sl_count == split_sl) next_addr = split_addr;
+                addr = next_addr;
+                sl_count++;
+                cpc.asic.snapshotLine(sl_count);
+
+                if (flag_invsync != 0) {
+                    vsw_count = (vsw_count + 1) & 15;
+                    if (vsw_count == vsw) { vsw_count = 0; flag_resvsync = 1; }
+                }
+
+                if (flag_resframe != 0) {
+                    restartFrame();
+                } else {
+                    if (flag_resscan != 0) {
+                        flag_resscan = 0;
+                        raster_count = 0;
+                        scr_base = 0;
+                    } else {
+                        raster_count = (raster_count + 1) & 31;
+                        if (raster_count == 0) matchLineCount();
+                        scr_base = (scr_base + 0x0800) & 0x3800;
+                    }
+                }
+
+                charInstSL = CHAR1;
+
+                int temp = 0;
+                if (raster_count == registers[9]) { temp = 1; flag_resscan = 1; }
+                if (r9match != temp) r9match = temp;
+                if (temp != 0) charInstMR = CHAR1;
+
+                if (flag_invta != 0) {
+                    if (raster_count == reg5) {
+                        restartFrame();
+                        if (registers[9] == 0) flag_resscan = 1;
+                    }
+                }
+
+                if (flag_reschar != 0) {
+                    line_count = (line_count + 1) & 127;
+                    reloadAddr();
+                }
+
+                if (flag_invsync != 0) {
+                    if (flag_resvsync != 0) {
+                        flag_invsync = 0;
+                        flag_resvsync = 0;
+                        if (vduScanline == MaxVSync) frameFinished();
+                    } else {
+                        if (vduScanline > MinVSync) frameFinished();
+                    }
+                } else if (vduScanline == MaxVSync) {
+                    frameFinished();
+                }
+            }
+
+            if (char_count == hstart) NewHDSPTIMG |= 0x01;
+            if (char_count == hend) NewHDSPTIMG &= 0xfe;
+
+            repeat--;
+        }
+    }
+
+    // ---------------------------------------------------------------- crtc_init / crtc_reset
+    private void init() {
+        ModeMap = MODE_MAPS[0];
+        for (int l = 0; l < 0x7400; l++) {
+            int j = l << 1;
+            MAXlate[l] = (j & 0x7FE) | ((j & 0x6000) << 1);
+        }
+        int wid = 16;
+        PosShift = 4;
+        for (int i = 0; i < 48; i++) HorzPix[i] = wid;
+        HorzPix[48] = 0;
+        RendStart = wid;
+    }
+
+    void reset() {
+        requested_addr = next_addr = addr = next_address = scr_base = char_count = line_count = raster_count = 0;
+        hsw = hsw_count = vsw = vsw_count = 0;
+        flag_hadhsync = flag_inmonhsync = flag_invsync = flag_invta = flag_newscan = flag_reschar = flag_resframe = 0;
+        flag_resnext = flag_resscan = flag_resvsync = flag_startvta = 0;
+        last_hend = reg5 = r7match = r9match = hstart = hend = 0;
+        reg_select = 0;
+        java.util.Arrays.fill(registers, 0);
+        registers[0] = 0x3f;
+        registers[2] = 0x2e;
+        registers[3] = 0x8e;
+
+        RendPos = 0;
+        RendOut = RendStart;
+        RendWid = 0;
+
+        HorzPos = 0x500;
+        HorzChar = 0x04;
+        HorzMax = 48;
+        HSyncDuration = 0xA00;
+        MinHSync = 0x4000 - HSyncDuration - 257;
+        MaxHSync = 0x4000 - HSyncDuration + 257;
+        MonHSYNC = 0x4000 - HSyncDuration;
+        MonFreeSync = MonHSYNC;
+        monVSYNC = 0;
+        DISPTIMG = 0xff;
+        HDSPTIMG = 0x03;
+        NewDISPTIMG = 0xff;
+        NewHDSPTIMG = 0x03;
+        charInstSL = NOCHAR;
+        charInstMR = NOCHAR;
+        split_addr = 0;
+        split_sl = 0;
+        sl_count = 0;
+        interrupt_sl = 0;
+        MinVSync = MID_VHOLD;
+        MaxVSync = MinVSync + MIN_VHOLD_RANGE + (int) Math.ceil((float) ((MinVSync - MIN_VHOLD)
+                * (MAX_VHOLD_RANGE - MIN_VHOLD_RANGE) / (MAX_VHOLD - MIN_VHOLD)));
+    }
+
+    // ---------------------------------------------------------------- tables de crtc.cpp
+%MAPS%
+    static final int[][] MODE_MAPS = {M0Map, M1Map, M2Map, M3Map};
+}

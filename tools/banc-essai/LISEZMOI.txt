@@ -1,0 +1,37 @@
+Banc d'essai sans fenetre (GX Studio 0.12.0) - (c) 2026 ALONSO Stephane [Fanou]
+==========================================================================
+
+Joue un script sur l'emulateur integre du studio, sans ecran : manette,
+attentes, captures d'ecran PNG, son (WAV), lecture/ecriture memoire.
+Sert a verifier un jeu .cpr (CPC+ / GX4000) automatiquement, par exemple
+dans une conversation avec Claude.
+
+Compiler (apres ./build.sh, qui produit out/gxstudio.jar) :
+  javac -cp out/gxstudio.jar -d tools/banc-essai/classes tools/banc-essai/BancEssai.java
+
+Lancer :
+  java -cp out/gxstudio.jar:tools/banc-essai/classes fr.gxstudio.emu.BancEssai \
+       projet/build/jeu.cpr projet/build/jeu.sym script.txt captures/
+  (option -Dpgx=saves/jeu.sav : charge une sauvegarde PicoGX)
+
+Script (une commande par ligne, # = commentaire) :
+  w 250            attendre 250 images (5 s)
+  t 1              appui court sur Tir 1
+  k R1 60          droite + Tir 1 pendant 60 images (U D L R 1 2)
+  kb 8 2 5         touche clavier CPC ligne 8 bit 2 pendant 5 images
+  shot titre       captures/titre.png
+  rec captures/v   une image sur 2 en PNG + audio.wav ; rec off pour arreter
+  peek VIES        octet d'un symbole du .sym (ou &ADRESSE) ; peek &4000 16
+  poke VIES 9      ecrit un octet
+  tient INVUL 3    reecrit l'octet a chaque image (mode dieu) ; tient off
+  sav 32           32 premiers octets de la sauvegarde PicoGX
+  regs             registres du Z80
+Si le programme plante (garde du debogueur), le banc affiche ARRET et le
+rapport, puis s'arrete.
+
+Exemple teste (modele shoot horizontal en C) :
+  ./gxstudio.sh new essais/Essai Essai GX4000 64 1 C shmup_h
+  ./gxstudio.sh build essais/Essai
+  printf 'w 250\nshot titre\nt 1\nw 100\nk R1 60\nshot jeu\n' > s.txt
+  java -cp out/gxstudio.jar:tools/banc-essai/classes fr.gxstudio.emu.BancEssai \
+       essais/Essai/build/essai.cpr essais/Essai/build/essai.sym s.txt img

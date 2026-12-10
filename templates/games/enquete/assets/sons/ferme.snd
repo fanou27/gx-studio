@@ -1,0 +1,12 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; c'est ferme : deux bourdonnements graves (voie C)
+canal 1
+vitesse 0
+TONE C 900
+VOL C 12
+PAUSE 3500
+VOL C 0
+PAUSE 1500
+VOL C 12
+PAUSE 3500
+VOL C 0

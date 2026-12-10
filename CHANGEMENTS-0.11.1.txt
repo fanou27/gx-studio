@@ -1,0 +1,36 @@
+GX Studio 0.11.1 - CPCteleraNext, suite : le portage de F-TYPE
+==============================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Ces corrections viennent du portage de F-TYPE sur CPCteleraNext (un vrai
+jeu de 16 Ko, trois niveaux, deux boss), qui a pousse les projets
+CPCteleraNext du studio dans leurs limites.
+
+CORRIGE : nom de projet avec _ ou espace
+  « Mon Jeu » donnait le dossier Mon_Jeu, et cpct_mkproject refusait le _
+  (caractere interdit dans un nom de fichier AMSDOS) : creation impossible.
+  Le nom du projet (PROJNAME, nom du .cpr / .dsk) est maintenant donne a
+  part (-n) : le nom du dossier sans les caracteres refuses (MonJeu.cpr).
+
+NOUVEAU : l'ecran de presentation dans une banque (cartouches)
+  Pourquoi : le programme d'une cartouche CPCteleraNext est recopie en RAM
+  au demarrage, 16 128 octets au plus par banque de programme. L'ecran de
+  presentation compacte en prenait 4,9 Ko : F-TYPE ne tenait pas.
+  - templates/cpctelera/cart/assets/gx_splash.bin (tools/mksplash_c.py) ;
+  - les nouveaux projets en cartouche le rangent dans la banque 1
+    (cfg/cartridge.mk) ; gx_splash.h le voit dans src/banks.h et
+    gx_splash.c le lit par la ROM haute. Disquette : inchange.
+  - Projet > Mettre a jour la bibliotheque fait la meme chose pour un
+    projet cree en 0.11.0.
+  Programme de depart d'une cartouche : 7,4 Ko -> 2,5 Ko.
+
+CORRIGE : variables du C dans le debogueur (projets CPCteleraNext)
+  L'onglet Debogage repondait « etiquette inconnue » pour ship_x ou lives :
+  les symboles du .cdb et du .noi sont maintenant ranges comme ceux de
+  rasm (majuscules), et les variables static d'un fichier sont lues aussi.
+
+DOCUMENTATION
+  Chapitre 10 : ecran de presentation en banque, nom du projet, taille du
+  programme en cartouche, variables dans le debogueur.
+  Le portage de F-TYPE a sa propre documentation (comparaison du code
+  GX Studio / CPCteleraNext), livree avec le projet.

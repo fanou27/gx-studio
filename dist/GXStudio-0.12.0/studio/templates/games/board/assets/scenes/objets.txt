@@ -1,0 +1,10 @@
+; GX Studio - catalogue des objets et des zones de l'editeur de scene
+; objet NOM sprite=IMAGE prop=defaut ...   (au plus 4 proprietes)
+; zone  NOM couleur=#RGB largeur=.. hauteur=.. prop=defaut ...
+; prop=a:b:c : liste de choix ; prop="texte" : texte ; prop=@scene : une autre scene
+; Le jeu voit K_NOM / Z_NOM (numero du type), P_NOM_PROP (propriete), NOM_PROP_CHOIX.
+objet joueur  sprite=bobi0  zoom=1                                    ; case de depart de Bobi
+objet gemme   sprite=gemme  zoom=1 points=10                          ; a ramasser (toutes) pour ouvrir la porte
+objet caisse  sprite=caisse zoom=1                                    ; se pousse (si la case derriere est libre)
+objet garde   sprite=garde0 zoom=1 sens=horizontal:vertical lenteur=12 ; va et vient ; lenteur : images par case
+objet porte   sprite=porte  zoom=1                                    ; sortie, ouverte quand il n'y a plus de gemme

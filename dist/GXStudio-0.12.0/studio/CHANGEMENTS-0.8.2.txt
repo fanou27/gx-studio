@@ -1,0 +1,19 @@
+GX Studio 0.8.2 - touches f du CPC dans l'emulateur integre
+===========================================================
+
+CORRIGE
+  Les touches f0 a f9 du CPC (son pave numerique) n'etaient pas emulees :
+  le pave du PC tapait des chiffres ordinaires et les touches F du PC ne
+  faisaient rien. Impossible, par exemple, de choisir « f1 Amstrad BASIC »
+  ou « f2 Burnin' Rubber » sur le menu de la cartouche d'origine du 6128+.
+  Maintenant (EmuWindow.java), comme dans Caprice32 :
+    - pave numerique du PC 0 a 9 = touches f0 a f9 du CPC (sous BASIC elles
+      tapent aussi les chiffres) ; . du pave = f. ;
+    - F1 a F5 du PC = f1 a f5 du CPC (F6, F7, F8, F10, F11, F12 restent pour
+      la fenetre : pause, pas a pas, continuer, plein ecran, menu).
+  (0.8.3 : le pave tape de nouveau les chiffres par defaut, voir
+  CHANGEMENTS-0.8.3.txt.)
+
+VERIFIE
+  Cartouche systeme d'origine du 6128+ (system.cpr) : F1 -> BASIC 1.1 ;
+  2 du pave -> Burnin' Rubber.

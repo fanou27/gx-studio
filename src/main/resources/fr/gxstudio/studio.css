@@ -30,3 +30,9 @@
 .debug-panel .mono { -fx-font-family: "Monospaced"; -fx-font-size: 12px; }
 .debug-state-run { -fx-text-fill: #2b9348; -fx-font-weight: bold; }
 .debug-state-stop { -fx-text-fill: #d62828; -fx-font-weight: bold; }
+.debug-state-crash { -fx-text-fill: white; -fx-background-color: #b00020; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-weight: bold; }
+.crash-report { -fx-font-family: "monospace"; }
+.crash-h { -fx-font-weight: bold; }
+.crash-title { -fx-font-weight: bold; -fx-text-fill: #b00020; }
+.crash-src { -fx-text-fill: #1a5fb4; -fx-underline: true; -fx-cursor: hand; }
+.crash-tip { -fx-text-fill: #26734d; }

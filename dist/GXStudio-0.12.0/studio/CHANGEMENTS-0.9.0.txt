@@ -1,0 +1,51 @@
+GX Studio 0.9.0 - envoi direct vers la PicoGX
+=============================================
+
+NOUVEAU : tester un jeu CPC+ / GX4000 sur la vraie console
+  La PicoGX (cartouche a carte microSD de Rodrik, https://github.com/Neo2003/PicoGX)
+  branchee au PC par son cable USB-C montre sa carte SD comme un disque. Son
+  mode developpeur (firmware 1.0.4 et plus) flashe et lance, a chaque mise
+  sous tension, le jeu indique dans PicoGX.cfg :
+      [Special]
+      AutoFlash=Dev/jeu.cpr
+
+  Construire > Envoyer vers la PicoGX (Ctrl+Maj+F5) :
+    1. compile le projet ;
+    2. trouve la carte : un disque monte dont la racine contient PicoGX.cfg
+       ou le dossier saves/ (Linux /media, /run/media, /mnt ; Windows :
+       lecteurs ; macOS /Volumes). Plusieurs : choix ; aucune : dossier a
+       choisir, retenu pour la suite ;
+    3. copie le .cpr dans Dev/ (nom ramene aux lettres, chiffres, - et _),
+       par un fichier temporaire force sur la carte puis renomme ;
+    4. ecrit AutoFlash=Dev/jeu.cpr dans la section [Special] de PicoGX.cfg,
+       en gardant tout le reste du fichier (couleurs, commentaires, fins de
+       ligne Windows) ; cree la section, ou le fichier, s'il le faut ;
+    5. ejecte la carte (Linux : udisksctl unmount puis power-off ; Windows :
+       Ejecter de l'explorateur ; macOS : diskutil eject). Si l'ejection
+       echoue, le studio le dit : l'ejecter a la main avant de debrancher.
+  Il reste a debrancher le cable USB et a allumer la console (procedure de
+  Rodrik : on ne laisse pas le cable branche pendant que la console tourne).
+
+  Construire > PicoGX : revenir au menu : met la ligne AutoFlash en
+  commentaire (la remet au prochain envoi), la PicoGX rouvre son menu.
+
+  Ligne de commande :
+      lancer-gxstudio.sh picogx PROJET [RACINE_CARTE]
+      lancer-gxstudio.sh picogx-menu [RACINE_CARTE]
+
+LIMITES
+  La PicoGX ne recoit pas de jeu par USB pendant que la console tourne et
+  ne peut pas relancer la console : le firmware actuel ne le prevoit pas.
+  Le studio ne fait donc que preparer la carte.
+
+VALIDATION
+  Carte simulee (dossier avec PicoGX.cfg en fins de ligne Windows et une
+  section [Color]) : envoi, second envoi, retour au menu, nouvel envoi ;
+  [Color] et les fins de ligne gardees, une seule ligne AutoFlash ; carte
+  sans PicoGX.cfg reconnue par saves/ ; .cpr copie identique octet pour
+  octet ; studio : Ctrl+Maj+F5 compile, copie, regle et affiche la marche a
+  suivre.
+
+DOCUMENTATION
+  Documentation de GX Studio (FR, EN) : paragraphe « Tester sur la vraie
+  console avec une PicoGX ».

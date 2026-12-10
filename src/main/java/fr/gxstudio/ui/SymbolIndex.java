@@ -126,6 +126,70 @@ public final class SymbolIndex {
 
     // ================================================================ fichiers
 
+    /**
+     * Toutes les etiquettes assembleur que l'editeur de liens connaitra pour le projet de ce
+     * fichier (0.10.0, controle des reponses de l'assistant IA) : etiquettes, EQU et macros de
+     * lib/, src/ et build/, documentees ou non, et, pour chaque fonction ou variable C, le nom
+     * "_nom" que SDCC lui donne. En minuscules.
+     */
+    public static Set<String> asmLabels(Path file) {
+        Set<String> out = new HashSet<>();
+        Path dir = projectDir(file);
+        if (dir == null) return out;
+        List<Path> all = new ArrayList<>(files(dir.resolve("lib")));
+        all.addAll(files(dir.resolve("src")));
+        all.addAll(files(dir.resolve("build")));
+        for (Path f : all) {
+            String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (n.endsWith(".asm") || n.endsWith(".inc")) {
+                for (Sym s : parseAsm(f, lines(f), 2, "", false)) out.add(s.name().toLowerCase(Locale.ROOT));
+            } else {
+                for (Sym s : parseC(f, lines(f), true, 2, "")) out.add("_" + s.name().toLowerCase(Locale.ROOT));
+                out.add("c_init");                 // build/c_code.asm, ecrit a la compilation (CCompiler)
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Tous les identificateurs ecrits dans les en-tetes C du projet de ce fichier (lib/ et
+     * build/, fichiers .h) : types definis sur plusieurs lignes, champs de structures, noms
+     * d'enumerations... que parseC ne releve pas. Sert au controle des reponses de l'assistant
+     * IA (0.10.1) : un nom qui figure dans un en-tete existe.
+     */
+    public static Set<String> headerWords(Path file) {
+        Set<String> out = new HashSet<>();
+        Path dir = projectDir(file);
+        if (dir == null) return out;
+        List<Path> all = new ArrayList<>(files(dir.resolve("lib")));
+        all.addAll(files(dir.resolve("build")));
+        Pattern id = Pattern.compile("[A-Za-z_]\\w*");
+        for (Path f : all) {
+            if (!f.toString().endsWith(".h")) continue;
+            Matcher m = id.matcher(AiContext.stripC(String.join("\n", lines(f))));
+            while (m.find()) out.add(m.group());
+        }
+        return out;
+    }
+
+    private static final Pattern C_STRUCT = Pattern.compile("typedef\\s+(?:struct|union)\\s*\\w*\\s*\\{(.*?)\\}\\s*([A-Za-z_]\\w*)\\s*;", Pattern.DOTALL);
+
+    /**
+     * Les structures des en-tetes de lib/ (typedef struct { ... } nom;), telles qu'elles sont
+     * ecrites, commentaires compris : nom -> texte. Pour que l'assistant IA connaisse les champs.
+     */
+    public static Map<String, String> structs(Path file) {
+        Map<String, String> out = new LinkedHashMap<>();
+        Path dir = projectDir(file);
+        if (dir == null) return out;
+        for (Path f : files(dir.resolve("lib"))) {
+            if (!f.toString().endsWith(".h")) continue;
+            Matcher m = C_STRUCT.matcher(String.join("\n", lines(f)));
+            while (m.find()) out.put(m.group(2), m.group().replaceAll("[ \\t]+", " ").replaceAll(" ?\\n ?", "\n    ").replace("\n    }", "\n}"));
+        }
+        return out;
+    }
+
     private static boolean isPlus(Path dir) {
         if (dir == null) return true;
         try { return Project.load(dir).target.plus; } catch (Exception e) { return true; }

@@ -1,0 +1,7 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; Reglage du melangeur du PSG au demarrage (registre 7 = 56) : sons des voies
+; A, B, C actifs, bruit coupe partout. Bit 6 a 0 : le port A reste en entree
+; (la manette de la GX4000 est lue par le PSG).
+canal 2
+vitesse 0
+LOAD 7 56

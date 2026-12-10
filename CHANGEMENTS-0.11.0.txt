@@ -1,0 +1,73 @@
+GX Studio 0.11.0 - projets en C avec CPCteleraNext
+==================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+NOUVEAU : un troisieme langage de projet, « C avec CPCteleraNext »
+  CPCteleraNext est le moteur de jeu C / assembleur d'Arnaud Bouche
+  (@Arnaud6128), evolution de CPCtelera (Francisco Gallego), licence
+  LGPL v3 : SDCC 4.6.0, Arkos Tracker 3, fonctions de l'ASIC (sprites
+  materiels, palette 4096 couleurs, defilement fin, interruptions par
+  ligne), primitives graphiques et cartouches .cpr avec leurs banques.
+  Pourquoi : donner a GX Studio un vrai moteur C, maintenu et documente,
+  en plus de sa propre bibliotheque, sans rien changer aux projets
+  existants.
+
+  - Fichier > Nouveau projet, langage « C avec CPCteleraNext » :
+    CPC+ / GX4000 = cartouche (cpct_mkproject -k), CPC = disquette.
+    Le studio lance cpct_mkproject puis ajoute un main.c de depart (sprite
+    materiel deplace a la manette, dessin lu dans la banque 1 ; carre et
+    texte sur CPC), l'ecran de presentation en C (src/gxstudio/), --debug
+    dans cfg/build_config.mk et projet.gxs (engine=cpctelera).
+    Ligne de commande : gxstudio.sh new DOSSIER NOM GX4000 64 1 CPCT
+  - F7 / F5 : « make CPCT_PATH=... » dans le projet, messages de SDCC,
+    sdasz80, de l'editeur de liens et du Makefile dans l'onglet Problemes,
+    puis lancement du .cpr / .dsk dans l'emulateur integre (run"NOM pour
+    la disquette), ou envoi sur la PicoGX.
+  - Debogage dans le C : obj/NOM.cdb (lignes du C) et obj/NOM.noi (tous
+    les symboles, bibliotheque comprise, et zones de code) sont lus apres
+    la compilation : points d'arret, pas a pas, pile d'appels, profil et
+    detection des plantages comme pour un projet GX Studio.
+  - Projet > Banques de la cartouche : editeur de cfg/cartridge.mk
+    (fichiers par banque, ordre, ROM basse / haute, remplissage de chaque
+    banque, taille du programme, PROGRAM_BANKS).
+  - Outils > Reglages : champ CPCteleraNext (dossier « cpctelera » du
+    depot) ; trouve tout seul par CPCT_PATH, ~/cpcteleranext/cpctelera,
+    ~/cpctelera/cpctelera ou outils/cpctelera/cpctelera.
+  - Aide > Manuel de reference de CPCteleraNext (docs/ du depot, sinon le
+    site de CPCtelera).
+  - Arbre du projet adapte (src, cfg, cart, resources, music, dsk,
+    Makefile) ; Projet > Nouveau fichier source cree un .c (ou un .s
+    sdasz80) ; Projet > Mettre a jour la bibliotheque recopie
+    src/gxstudio/.
+
+NOUVEAU : ecran de presentation « with CPCtelera »
+  Les jeux CPCteleraNext affichent le meme ecran de 3 secondes que les
+  autres jeux du studio, avec en plus la ligne orange « with CPCtelera ».
+  gx_splash() est en C (src/gxstudio/gx_splash.c), appele en premier dans
+  main(). L'ecran complet est range compacte dans gx_splash_data.c
+  (4,9 Ko), produit par tools/mksplash_c.py a partir des donnees du splash
+  en assembleur : le C ne fait que l'ecrire en &C000, sans jamais y relire
+  (en cartouche, la ROM haute peut recouvrir &C000 en lecture). Sur
+  disquette, les interruptions sont coupees pendant le splash puis remises.
+
+A SAVOIR
+  - En cartouche, les variables globales ne sont PAS initialisees au
+    demarrage (pas de gsinit) : les modeles n'utilisent que des const et
+    des tableaux remplis par le code.
+  - CPCteleraNext se compile sous Linux (et macOS) ; sous Windows il
+    demande Cygwin.
+  - Un projet CPCteleraNext ne change pas de famille (disquette CPC <->
+    cartouche) ; CPC+ <-> GX4000 oui.
+
+ESSAIS (ici, CPCteleraNext v1.04 compile, GX Studio sous Xvfb)
+  - Projet GX4000 : splash, decor, dessin de la banque 1, vaisseau en
+    sprite materiel deplace a la manette, bord change au feu ; point
+    d'arret en main.c:88 atteint, registres et pile affiches.
+  - Projet CPC (disquette) : run"TESTCPC, splash, carre deplace aux
+    fleches.
+  - L'exemple examples/games/asteroidCartridge de CPCteleraNext s'ouvre
+    dans le studio (projet.gxs ajoute) et tourne dans l'emulateur integre.
+  Pas encore essaye : vraie GX4000 (PicoGX), Windows.
+
+DOCUMENTATION
+  doc/GX_Studio_documentation.pdf (et _en) : nouveau chapitre 10.

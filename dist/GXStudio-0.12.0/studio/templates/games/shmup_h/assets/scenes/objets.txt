@@ -1,0 +1,10 @@
+; GX Studio - catalogue des objets et des zones de l'editeur de scene
+; objet NOM sprite=IMAGE prop=defaut ...   (au plus 4 proprietes)
+; zone  NOM couleur=#RGB largeur=.. hauteur=.. prop=defaut ...
+; prop=a:b:c : liste de choix ; prop="texte" : texte ; prop=@scene : une autre scene
+; Le jeu voit K_NOM / Z_NOM (numero du type), P_NOM_PROP (propriete), NOM_PROP_CHOIX.
+objet joueur    sprite=vaisseau0                                         ; depart du vaisseau
+objet chasseur  sprite=chasseur0 vie=1 points=10 trajet=droit:sinus:vise ; ennemi volant
+objet tourelle  sprite=tourelle  vie=2 points=30 cadence=60               ; canon pose sur le decor
+objet bonus     sprite=bonus     genre=double:vie:points                  ; capsule a ramasser
+objet boss      sprite=boss0     vie=30 points=500                        ; la camera s'arrete a son arrivee

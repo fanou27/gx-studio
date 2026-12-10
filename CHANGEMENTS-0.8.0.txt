@@ -1,0 +1,83 @@
+GX Studio 0.8.0 - emulateur integre complet ; Caprice32 n'est plus necessaire
+============================================================================
+
+QUOI
+  L'emulateur integre (0.7 : CPC sur disquette) couvre maintenant toutes les
+  machines du studio, avec le son :
+    Psg.java     AY-3-8912 : synthese portee de psg.cpp de Caprice32 (AY
+                 Emulator de S. V. Bulba : compteurs, enveloppes, bruit,
+                 niveaux, stereo A gauche / B centre / C droite), 44 100 Hz
+                 16 bits stereo, sortie sur la carte son (case "Son")
+    Asic.java    ASIC du CPC+ (asic.cpp avec les modifications GX Studio) :
+                 verrou, sprites materiels et leur loupe, palette 12 bits,
+                 interruption programmable (PRI, 8 bits), ecran partage,
+                 defilement fin, bord etendu, 3 canaux DMA vers le PSG,
+                 vecteurs d'interruption, sprites memorises a chaque ligne
+                 (multiplexage)
+    Cpc.java     cartouches .cpr (cpr_load), pages de cartouche en &0000 et
+                 en &C000 (RMR2, selection de ROM), page des registres
+  F5 : CPC -> disquette et RUN"NOM ; CPC+ / GX4000 -> cartouche.
+  "lancer-gxstudio.sh run DOSSIER" (et .bat) : la fenetre de l'emulateur
+  seule, sans le studio.
+
+  Pack d'installation sans Caprice32 :
+    - rasm est fourni compile : outils/rasm/rasm (Linux x86_64, statique)
+      et outils/rasm/rasm.exe (Windows 64 bits), compiles par
+      pack/rasm/compiler-rasm.sh (meme version d006078 qu'avant) ;
+    - installer.sh : plus de construction ; sur un autre processeur Linux
+      (ARM...), il compile rasm seul (construire-outils.sh -d : git, gcc) ;
+    - installer.bat : plus de MSYS2 ni de construction ;
+    - la mise a jour ne touche plus outils/ sauf outils/rasm : un ancien
+      outils/caprice32 reste (il ne sert plus, on peut le supprimer).
+  construire-outils.sh / .bat : rasm seul par defaut ; option -c pour
+  construire aussi Caprice32 corrige (comparaison).
+  Sources : le studio trouve tout seul pack/rasm (rien a compiler sous
+  Windows ni sur un PC Linux x86_64).
+  Outils > Reglages : "Emulateur integre (CPC, CPC+, GX4000)" ; decoche :
+  Caprice32 externe (facultatif).
+
+POURQUOI
+  - Installer GX Studio en quelques minutes, sans MSYS2 (600 Mo), sans
+    compilateur ni mot de passe administrateur, en salle de TP comme a la
+    maison.
+  - Un seul emulateur a maintenir, dans le studio, avec le debogueur sous
+    la main pour traquer gels et plantages sur toutes les machines.
+
+VERIFIE
+  Comparaison instruction par instruction avec le Caprice32 corrige du
+  studio (registres, compteurs du CRTC et du Gate Array, interruptions ;
+  manette injectee au meme moment des deux cotes, outils dans
+  tools/emulateur) :
+    cartouches : Super Nino Jump, Bomb Jack GX, Outrun, Sonic (UK 64K),
+    ORGAMS (6128+), et les projets du studio CasseBrique (GX4000),
+    Stellar Wings (C, GX4000), DemoScroll8GX : 40 000 000 d'instructions
+    identiques chacun (320 millions en tout) ;
+    CPC (0.7) : BASIC + Boulder Dash, 60 000 000.
+  Son : echantillons de Caprice32 (GX_AUDIO) et du Java compares un par
+  un : 2 869 715 echantillons identiques (65 s de Boulder Dash).
+  Images : ecran de Caprice32 (GX_SHOT) et du Java au meme numero
+  d'instruction, point par point, apres 15 000 000 d'instructions avec la
+  manette : identiques (sprites, palette 12 bits, rasters) - voir la liste
+  dans tools/emulateur/LISEZMOI.txt.
+  rasm fourni : la disquette d'Ex19 produite par le rasm de reference, par
+  le rasm Linux statique et par le rasm.exe (essaye sous Wine) est
+  identique octet pour octet.
+  Pack : installation Linux de bout en bout sans Caprice32 ; un projet CPC
+  et un projet GX4000 lances dans l'emulateur integre.
+
+LIMITES
+  Pas de cassette, d'imprimante, de Multiface ni d'entrees analogiques du
+  CPC+ (comme Caprice32). Sous Windows, installer.bat n'a pas ete essaye
+  sur une vraie machine dans cette version (rasm.exe l'a ete sous Wine).
+
+FICHIERS
+  nouveaux : src/main/java/fr/gxstudio/emu/Asic.java (complet),
+             Psg.java (synthese), pack/rasm/ (rasm, rasm.exe, licence MIT,
+             compiler-rasm.sh), CHANGEMENTS-0.8.0.txt
+  modifies : emu/Cpc.java, EmuSession.java (son, cartouches), EmuWindow.java
+             (Son, run seul), ui/StudioApp.java, build/Settings.java, Cli.java,
+             construire-outils.sh / .bat, pack/fabriquer-pack.sh / .ps1,
+             pack/modele/installer.sh / .bat / LISEZMOI.txt /
+             Installation_rapide_GXStudio.odt / .pdf, doc (1, 4.0, 7, 8),
+             LISEZMOI.txt, INSTALLATION.txt, caprice32/LISEZMOI.txt,
+             tools/emulateur (comparaison des cartouches, du son, des images)

@@ -1,0 +1,66 @@
+--- a/src/z80.cpp
++++ b/src/z80.cpp
+@@ -224,6 +224,7 @@
+   return false;
+ }
+ int iCycleCount, iWSAdjust;
++FILE *g_trace_f = nullptr; long g_trace_n = 0;
+ unsigned int g_prof[65536]; int g_prof_on = 0;   // GX Studio : profil (cycles executes par adresse)
+ static byte SZ[256]; // zero and sign flags
+ static byte SZ_BIT[256]; // zero, sign and parity/overflow (=zero) flags for BIT opcode
+@@ -1134,6 +1135,32 @@
+         else if ((z80.breakpoint_reached = std::any_of(breakpoints.begin(), breakpoints.end(), [&](const auto& b) { return b.address == _PC; }))) break;
+       } else z80_bp_skip = 0;
+       if (gx_guard_check(_PC)) { g_guard = 0; break; }   // GX Studio : plantage detecte (gardes)
++      if (g_trace_f) {                  // trace de reference (emulateur Java) : GX_TRACE=fichier GX_TRACE_N=nb
++        extern t_CRTC CRTC; extern t_GateArray GateArray;
++        unsigned short r[12] = { (unsigned short)_PC, (unsigned short)_AF, (unsigned short)_BC, (unsigned short)_DE,
++          (unsigned short)_HL, (unsigned short)_IX, (unsigned short)_IY, (unsigned short)_SP,
++          (unsigned short)(CRTC.char_count | (CRTC.line_count << 8)),
++          (unsigned short)(CRTC.raster_count | (GateArray.sl_count << 8)),
++          (unsigned short)(_IFF1 | (z80.int_pending << 1) | (_IM << 2) | (_HALT << 4) | (_R << 8)),
++          (unsigned short)(z80.EI_issued | (GateArray.hs_count << 8)) };
++        fwrite(r, sizeof r, 1, g_trace_f);
++        { // touches injectees a des numeros d'instruction fixes (GX_TRACE_KEYS=n:ligne:bit:appui,... dans l'ordre)
++          extern byte keyboard_matrix[16]; static long cnt = 0;
++          static std::vector<long> kn; static std::vector<int> kl, kb, kd; static size_t ki = 0; static bool lu = false;
++          if (!lu) { lu = true; const char *p = getenv("GX_TRACE_KEYS");
++            while (p && *p) { long n; int l, b, d, k = 0;
++              if (sscanf(p, "%ld:%d:%d:%d%n", &n, &l, &b, &d, &k) != 4) break;
++              kn.push_back(n); kl.push_back(l); kb.push_back(b); kd.push_back(d);
++              p += k; if (*p == ',') p++; } }
++          while (ki < kn.size() && kn[ki] == cnt) {
++            if (kd[ki]) keyboard_matrix[kl[ki]] &= ~(1 << kb[ki]); else keyboard_matrix[kl[ki]] |= (1 << kb[ki]);
++            ki++; }
++          cnt++; }
++        if (--g_trace_n <= 0) {
++          fclose(g_trace_f);
++          if (getenv("GX_SHOT")) { extern SDL_Surface *back_surface; extern int SDL_SavePNG(SDL_Surface*, const std::string&); SDL_SavePNG(back_surface, getenv("GX_SHOT")); }
++          exit(0); }
++      }
+       { word pc0 = _PC;                 // GX Studio : profil (cycles par adresse d'instruction)
+         z80_execute_instruction();
+         if (g_prof_on) g_prof[pc0] += iCycleCount; }
+--- a/src/cap32.cpp
++++ b/src/cap32.cpp
+@@ -2734,6 +2734,9 @@
+ 
+ int cap32_main (int argc, char **argv)
+ {
++   { extern FILE *g_trace_f; extern long g_trace_n;
++     if (getenv("GX_TRACE")) { g_trace_f = fopen(getenv("GX_TRACE"), "wb"); g_trace_n = getenv("GX_TRACE_N") ? atol(getenv("GX_TRACE_N")) : 1000000; } }
++
+    int iExitCondition;
+    bool take_screenshot = false;
+    bool bin_loaded = false;
+--- a/src/psg.cpp
++++ b/src/psg.cpp
+@@ -463,6 +463,8 @@
+    val.w.l = Left_Chan / Tick_Counter;
+    val.w.h = Right_Chan / Tick_Counter;
+    *reinterpret_cast<dword *>(CPC.snd_bufferptr) = val.d; // write to mixing buffer
++   { static FILE *gxa = getenv("GX_AUDIO") ? fopen(getenv("GX_AUDIO"), "wb") : nullptr;   // echantillons de reference (emulateur Java)
++     if (gxa) { fwrite(&val.d, 4, 1, gxa); fflush(gxa); } }
+    CPC.snd_bufferptr += 4;
+    Left_Chan = 0;
+    Right_Chan = Left_Chan;

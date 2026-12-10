@@ -1,34 +1,313 @@
-GX Studio 0.5.2 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
+GX Studio 0.12.0 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
 
-Interface JavaFX (Linux), assembleur rasm, emulateur Caprice32.
-Documentation complete : doc/GX_Studio_documentation.odt
+Interface JavaFX (Linux et Windows), assembleur rasm, emulateur CPC / CPC+ /
+GX4000 integre avec son debogueur (son, sprites, DMA, rasters).
+Installation pas a pas (Linux et Windows) : INSTALLATION.txt
+Documentation complete : doc/GX_Studio_documentation.pdf (chapitre 1 :
+installation et depannage)
+Pack d'installation sans les sources (eleves, salle de TP) :
+pack/fabriquer-pack.sh ou pack\fabriquer-pack.bat, puis installer.bat /
+installer.sh du pack (INSTALLATION.txt, section 0 ; documentation 1.4).
 
-Prerequis
-  - Java 17 ou plus (teste avec Java 21)
-  - JavaFX : paquet "openjfx" (sudo apt install openjfx) ou SDK JavaFX
-  - rasm (https://github.com/EdouardBerge/rasm)
-  - Caprice32 avec le correctif fourni (caprice32/LISEZMOI.txt) : fidelite
-    CPC+ et debogage dans le studio (sans lui : outils de Caprice32, Maj+F2)
-    rasm et Caprice32 corrige se construisent automatiquement :
-      Linux / macOS : ./construire-outils.sh -d     (-d : installe les paquets)
-      Windows       : construire-outils.bat         (avec MSYS2, propose de l'installer)
-    Les programmes vont dans outils/ ; le script affiche les chemins a donner
-    dans Outils > Reglages. ./construire-outils.sh -h pour les options.
-  - SDCC 4.x (facultatif) pour les projets en C : sudo apt install sdcc
-  - ffmpeg (facultatif) pour importer des MP3 / OGG / FLAC : sudo apt install ffmpeg
+En bref
+  Linux (Debian / Ubuntu)
+    sudo apt install openjdk-21-jdk openjfx      Java et JavaFX
+    (rasm : pack/rasm, deja compile pour x86_64 ; sinon ./construire-outils.sh -d)
+    ./build.sh                                   -> out/gxstudio.jar
+    ./gxstudio.sh                                l'interface
+    sudo apt install sdcc ffmpeg                 (facultatif : C, import MP3)
+  Windows 10 / 11
+    JDK 17+ (ex. Eclipse Temurin 21) et SDK JavaFX 21 de Gluon (pas 24 et
+    plus : incompatibles avec l'editeur de code)
+    (rasm : pack\rasm\rasm.exe, deja compile)
+    build.bat                                    -> out\gxstudio.jar
+    gxstudio.bat                                 l'interface
+    sdcc-x.y.z-x64-setup.exe puis reparer-sdcc.bat (en administrateur)
+                                                 (facultatif : projets en C)
+  Les chemins de rasm et SDCC sont trouves tout seuls (outils/, pack/rasm,
+  PATH) ; sinon : Outils > Reglages. Caprice32 n'est plus necessaire
+  (construire-outils -c le construit si on veut comparer).
 
-Compilation / lancement
-  ./build.sh                      (javac + jar, sans Maven ; JAVAFX=<lib du SDK> si besoin)
-  ./gxstudio.sh                   (interface)
-  ou avec Maven : mvn package  puis  mvn javafx:run
+Nouveau en 0.12.0 : jeux d'enquete / aventure isometrique, editeur d'enigmes
+  Detail : CHANGEMENTS-0.12.0.txt. Nouveau type de projet « Enquete / aventure
+  isometrique » : un jeu jouable de 3 salles fait seulement de donnees (salles
+  en PNG, plan en texte, enquete dans assets/enigmes/enquete.txt) ; le moteur
+  est une bibliotheque du studio (lib/aventure). L'editeur d'enigmes fait les
+  regles « quand / si / alors » avec des formulaires et a la souris sur l'image
+  de la salle (zones, objets, decors), et les verifie. Meurtre au Louvre y est
+  passe sans rien changer a la partie.
 
-Premier lancement : Outils > Reglages : chemins de rasm et de cap32.
-  Caprice32 est lance depuis son propre dossier, avec ses ROM (rom/ a cote
-  de l'executable). Si un projet CPC ferme Caprice32 aussitot (message
-  "Couldn't open ROM file" dans la console), ajouter dans les options des
-  Reglages : -O rom.rom_path=/chemin/vers/caprice32/rom
+Nouveau en 0.11.4 : editeur d'images, commande avant la compilation
+  Detail : CHANGEMENTS-0.11.4.txt. Les PNG s'ouvrent dans un vrai editeur
+  (16 encres, palette propre a l'image, couleurs du CPC+, repere par-dessus,
+  « Ouvrir avec... » un autre logiciel de dessin comme TITAN Paint). Un projet
+  peut lancer un outil a lui avant chaque compilation (avant_compilation=
+  dans projet.gxs) : Meurtre au Louvre y fabrique ses salles a partir de
+  leurs images et de leur plan. Les autres dossiers de assets/ s'affichent.
+  L'editeur de texte garde l'UTF-8 des fichiers qui sont en UTF-8.
+
+Nouveau en 0.11.3 : ecran partage par rasters (changement de mode)
+  Detail : CHANGEMENTS-0.11.3.txt. lib/plus/raster.asm accepte une entree de
+  type 5 : changement de mode (Gate Array) et d'encres a une ligne donnee.
+  Exemple : salle en mode 0 en haut, panneau de texte en mode 1 en bas
+  (premier jeu : Meurtre au Louvre). La documentation PDF reste celle de la
+  0.11.1 ; les nouveautes 0.11.2 a 0.11.4 sont dans les CHANGEMENTS.
+
+Nouveau en 0.11.2 : la sauvegarde de la PicoGX dans l'emulateur
+  Detail : CHANGEMENTS-0.11.2.txt. Un jeu .cpr peut lire et ecrire ses
+  16 Ko de sauvegarde comme sur la vraie PicoGX (firmware 1.0.5 et plus) :
+  fichier saves/<cartouche>.sav a cote du .cpr, relu au lancement.
+
+Nouveau en 0.11.1 : CPCteleraNext, suite (portage de F-TYPE)
+  Detail : CHANGEMENTS-0.11.1.txt. Nom de projet avec _ ou espace accepte ;
+  ecran de presentation range dans une banque de la cartouche (5 Ko de
+  moins dans le programme) ; variables du C visibles dans le debogueur.
+
+Nouveau en 0.11.0 : projets en C avec CPCteleraNext
+  Detail : CHANGEMENTS-0.11.0.txt ; documentation, chapitre 10.
+  Nouveau projet > langage « C avec CPCteleraNext » (moteur d'Arnaud
+  Bouche, d'apres CPCtelera) : cartouche .cpr pour CPC+ / GX4000 (avec
+  l'editeur de banques, Projet > Banques de la cartouche) ou disquette
+  pour CPC, compiles par make, lances et debogues dans le studio (points
+  d'arret dans le C). Ecran de presentation « with CPCtelera ».
+  CPCteleraNext s'installe a part (git clone -b cpctelera_next
+  https://github.com/Arnaud6128/cpctelera.git, puis ./setup.sh).
+
+Nouveau en 0.10.2 : assistant IA, suite des essais reels
+  Detail : CHANGEMENTS-0.10.2.txt. Plus de faux avertissement sur les
+  noms de sons (SON_SAUT) ; choix du bloc a inserer quand la reponse en
+  contient plusieurs ; le code insere prend le retrait de la ligne.
+
+Nouveau en 0.10.1 : assistant IA, corrections apres les premiers essais
+  Detail : CHANGEMENTS-0.10.1.txt. Plus de faux avertissement sur les
+  types de la bibliotheque (gdk_actor_t) ; les structures sont jointes
+  a la question avec leurs champs.
+
+Nouveau en 0.10.0 : assistant IA (modele local ou service en ligne)
+  Detail : CHANGEMENTS-0.10.0.txt et doc/Assistant_IA_GXStudio.pdf.
+  Outils > Assistant IA (Ctrl+Maj+A) : une question sur le code, posee a
+  un modele local (Ollama), a Claude (cle d'API) ou a une API compatible
+  OpenAI. Le studio joint la vraie documentation de la bibliotheque et
+  signale les fonctions inventees. Outils > Reglages de l'assistant IA.
+  Tutoriel : doc/Tutoriel_plateau_assistant_IA.pdf (mon premier jeu de
+  plateau avec l'assistant IA, CPC+ / GX4000, en C).
+
+Nouveau en 0.9.0 : envoi direct vers la PicoGX (test sur la vraie console)
+  Detail : CHANGEMENTS-0.9.0.txt. Construire > Envoyer vers la PicoGX
+  (Ctrl+Maj+F5) : compile, copie le .cpr sur la carte SD de la PicoGX
+  branchee en USB, regle son mode AutoFlash et ejecte la carte.
+
+Nouveau en 0.8.9 : fichiers ouverts relus quand ils changent hors du studio
+  Detail : CHANGEMENTS-0.8.9.txt.
+
+Nouveau en 0.8.8 : code en RAM declare pour l'analyse de plantage
+  Detail : CHANGEMENTS-0.8.8.txt. Un programme qui ecrit ou recopie du code
+  en RAM (saut « jp nnnn » en RAM, routines copiees) le declare par
+  « ; gx: code-ram debut taille » : la garde ne l'arrete plus a tort.
+
+Nouveau en 0.8.7 : les projets CPC+ a l'ancienne bibliotheque son sont reperes
+  Detail : CHANGEMENTS-0.8.7.txt. A l'ouverture, le studio propose de
+  remplacer lib/plus/dma.asm ; la compilation le signale dans Problemes.
+
+Nouveau en 0.8.6 : son DMA sans blocage, rapport de plantage copiable
+  Detail : CHANGEMENTS-0.8.6.txt.
+  - lib/plus/dma.asm : un son termine n'est plus relance par erreur (jeu
+    fige apres un son sur CPC+ / GX4000). Projets existants :
+    Projet > Mettre a jour la bibliotheque (lib/).
+  - Onglet Plantage : bouton « Copier le rapport », Ctrl+C sur la selection.
+
+Nouveau en 0.8.5 : Sonic GX jouable (DMA, coupure d'ecran du CPC+)
+  Detail : CHANGEMENTS-0.8.5.txt.
+  - Interruption du canal DMA 2 avec le vecteur &00, PAUSE du DMA a la bonne
+    duree, passage a la rangee suivante avec le defilement vertical fin.
+
+Nouveau en 0.8.4 : CPC+ / GX4000 plus fideles (sprites, ASIC)
+  Detail : CHANGEMENTS-0.8.4.txt.
+  - Sprites dessines au fil du balayage, a la bonne place quel que soit le
+    reglage du CRTC (Bomb Jack GX, ecrans elargis), multiplexage compris.
+  - Corrections de l'ASIC reprises du Caprice32 d'octobre 2026.
+
+Nouveau en 0.8.3 : manuel de l'emulateur, rangee des chiffres AZERTY
+  Detail : CHANGEMENTS-0.8.3.txt.
+  - doc/Emulateur_integre_GXStudio.pdf (et .odt) : le manuel de l'emulateur
+    integre (Aide > Manuel de l'emulateur integre, ou menu F12 > Aide).
+  - doc/Fiche_plan_memoire_CPC.pdf : plan memoire et peripheriques des CPC
+    (fiche de reference, aussi dans Aide).
+  - doc/Emulateur_fonctionnement_interne.pdf : architecture, classes et
+    diagrammes UML de l'emulateur (sources des diagrammes : doc/uml/).
+  - AZERTY : & é " ' ( - è _ ç à tapent 1 a 0 ; pave numerique = chiffres.
+
+Nouveau en 0.8.2 : touches f du CPC (F1 a F5 du PC)
+  Detail : CHANGEMENTS-0.8.2.txt.
+
+Nouveau en 0.8.1 : plein ecran, menu F12, manettes USB, emulateur seul
+  Detail : CHANGEMENTS-0.8.1.txt ; documentation : 4.0.
+  - F11 : plein ecran / fenetre ; F12 : menu a l'ecran (charger une
+    disquette ou une cartouche, RUN"NOM du catalogue, machine, son...).
+  - Manettes USB (2 au plus) ; tir 1 et tir 2 remis comme dans Caprice32.
+  - Emulateur seul, sans projet : Ctrl+F5, raccourci GX Studio - Emulateur,
+    lancer-gxstudio.sh emu [FICHIER].
+
+Nouveau en 0.8.0 : emulateur integre complet, Caprice32 n'est plus necessaire
+  Detail : CHANGEMENTS-0.8.0.txt ; documentation : 4.0, 1.4, 1.5.
+  - Son : l'AY-3-8912 (psg.cpp de Caprice32) ; echantillons identiques a
+    ceux de Caprice32, un par un.
+  - ASIC du CPC+ : sprites materiels, palette 12 bits, interruption
+    programmable (rasters), ecran partage, defilement fin, DMA sonore ;
+    cartouches .cpr. Les projets CPC+ et GX4000 tournent dans le studio.
+  - Pack d'installation : plus de Caprice32 ni de MSYS2 ; rasm est fourni
+    compile (Windows, Linux x86_64). Installation en quelques minutes.
+  - lancer-gxstudio.sh run DOSSIER : la fenetre de l'emulateur seule.
+
+Nouveau en 0.7.0 : emulateur CPC integre
+  Detail : CHANGEMENTS-0.7.0.txt ; documentation : 4.0 et 1.5.
+  - Les projets CPC (disquette) tournent dans un emulateur ecrit en Java,
+    integre au studio : portage du Caprice32 corrige (Z80, CRTC, Gate
+    Array, PPI, lecteur de disquettes), ROM incluses, rien a installer.
+    Compare instruction par instruction a Caprice32 : 60 millions
+    d'instructions identiques.
+  - Meme debogage qu'avec Caprice32 (meme protocole) : pause, pas a pas,
+    points d'arret, registres, memoire, profil, detection des plantages,
+    analyse d'un jeu fige (Ctrl+F7).
+  - Pas encore : le son, l'ASIC du CPC+ (les projets CPC+ / GX4000 restent
+    sur Caprice32). Outils > Reglages : choix de l'emulateur.
+  - Nouveau projet propose Documents/GXStudio-projets (et non plus le
+    dossier du studio, efface par une desinstallation).
+  - Ou sont les fichiers une fois installe : INSTALLATION.txt, section 5.
+
+Nouveau en 0.6.2 : correction de l'analyse des plantages
+  Detail : CHANGEMENTS-0.6.2.txt.
+  - Fausse alerte "Pile videe" corrigee : un projet CPC dont la pile n'est
+    pas pres de &C000 (overscan, STACK_TOP = &4000...) etait arrete des le
+    lancement, a cause de la pile du BASIC (&BFxx).
+  - Le rapport ne montre plus de lignes de src/ pour du code du firmware.
+  - Demande le correctif Caprice32 0.6.2 : relancer construire-outils.
+
+Nouveau en 0.6.1 : analyse des plantages
+  Detail complet (quoi, pourquoi, fichiers) : CHANGEMENTS-0.6.1.txt ;
+  documentation : chapitre 4.3.
+  - Un jeu lance par F5 qui plante est arrete au moment exact de la faute
+    (sortie du code, mauvaise page de cartouche, pile hors de sa zone,
+    HALT interruptions coupees, retour en &0000). L'onglet Plantage dit
+    la cause probable, la ligne de src/ en cause (surlignee), la pile
+    d'appels, les dernieres lignes executees et quoi verifier.
+  - Jeu fige : Debogage > Analyser le plantage (Ctrl+F7) l'observe 1 s
+    puis explique (boucle sans fin, attente sous DI...).
+  - Demande le correctif Caprice32 0.6.1 : relancer construire-outils.
+  - Documentation : mention d'un projet tiers retiree (chapitre 9).
+
+Nouveau en 0.6.0 : modeles de jeux, API gdk, editeur de scene
+  Detail complet (quoi, pourquoi, fichiers) : CHANGEMENTS-0.6.0.txt ;
+  documentation : chapitre 9.
+  - Trois couches : l'API (lib/gdk/gdk.h, appels prets a l'emploi), les
+    modeles (un jeu de depart par genre, ecrit avec l'API), l'editeur de
+    scene (on pose les objets et les zones sur la carte).
+  - Nouveau projet > Modele : shoot'em up horizontal, shoot'em up vertical,
+    plateforme, ecran fixe (plateau), aventure point & click. Projets en C
+    pour CPC+ / GX4000, mode 0. En ligne de commande :
+      ./gxstudio.sh new DOSSIER "Nom" GX4000 64 0 C shmup_h
+    (shmup_h, shmup_v, platform, board, adventure).
+  - Scenes (assets/scenes/*.scn) et catalogue (assets/scenes/objets.txt) :
+    le studio les compile en SCN_NOM, K_NOM, Z_NOM, P_NOM_PROP...
+  - Editeur de scene : carte, palette d'objets, glisser-deposer, zones
+    (rectangles), proprietes par listes de choix, aimantation, test (F5).
+  - Le C des modeles est range en page 2 de la cartouche (build/c/src.asm) ;
+    le studio ecrit aussi build/c/rt.asm, lib.asm, src.asm (modules groupes).
+  - Graphismes, niveaux et musiques des modeles : originaux, crees par
+    tools/mkgames.py.
+
+Nouveau en 0.5.4
+  Une seule modification du studio (fichier modifie :
+  src/main/java/fr/gxstudio/build/CCompiler.java, methode write), plus le
+  numero de version (pom.xml, fenetre A propos, documentation).
+
+  - Ce qui change : en plus de build/c_code.asm (inchange), le studio ecrit
+    maintenant le code C en morceaux separes dans build/c/ :
+      build/c/init.asm        c_init (valeurs initiales des variables du C)
+      build/c/<module>.asm    le code et les constantes d'UN fichier C
+                              (src_main.asm pour src/main.c...) ou d'une
+                              routine de SDCC (rt_divunsigned.asm...)
+      build/c/data.asm        valeurs initiales et adresses des variables
+      build/c/modules.txt     la liste des modules
+  - Pourquoi : jusqu'ici tout le C allait d'un bloc (c_code.asm) dans la
+    page 0 de la cartouche (16 Ko avec la bibliotheque et l'ecran de
+    presentation). Un gros jeu en C ne tenait plus : F-TYPE debordait de la
+    page 0. Avec les morceaux separes, main.asm range chaque fichier C ou il
+    veut : page 0 (en &0000) ou page de donnees (en &C000) d'une cartouche,
+    ou zones de memoire choisies sur CPC (entre les lignes d'un panneau, au
+    dessus de &8000...).
+  - Ce qui ne change pas : un projet qui inclut build/c_code.asm marche
+    exactement comme avant (rien a modifier). Les modeles (templates) aussi.
+  - Comment s'en servir : dans main.asm, remplacer
+        include "../build/c_code.asm"
+    par init.asm, les modules voulus a l'endroit voulu, puis data.asm, par ex.
+        include "../build/c/init.asm"           ; page 0
+        include "../build/c/lib_c_gx.asm"
+        include "../build/c/rt_crtenter.asm"     ; (routines de SDCC utilisees)
+        include "../build/c/src_player.asm"
+        ...                                      ; page 2, en &C000 :
+        include "../build/c/src_main.asm"
+        include "../build/c/data.asm"
+    Chaque module utilise par le programme doit etre inclus une fois (sinon
+    rasm signale une etiquette inconnue) ; voir build/c/modules.txt.
+  - Regles a respecter (CPC+ / GX4000) : du code C en page 2 tourne parce que
+    la page 2 reste visible en &C000 pendant que le C s'execute ; la seule
+    routine qui change de page (copie d'une image de sprite, page 1) est en
+    page 0 et remet la page 2 avant de revenir. Mais TOUT CE QUE LIT
+    L'INTERRUPTION doit rester en page 0 ou en RAM : les tables raster
+    lues pendant la copie d'une image de sprite donnaient des couleurs au
+    hasard (vu dans F-TYPE : tables raster deplacees dans un fichier C range
+    en page 0).
+  - Regle sur CPC 128 Ko : du code place en &4000-&7FFF disparait quand une
+    banque (&C4-&C7) y est visible ; n'y mettre que du code qui ne tourne
+    jamais a ce moment-la, et rien que l'interruption lit (sons...).
+  - Exemples : F-TYPE (CPC+, cartouche) et F-TYPE CPC (CPC 6128, disquette)
+    utilisent ce decoupage ; voir leur main.asm et leur documentation.
+
+Nouveau en 0.5.3
+  - Windows : build.bat et gxstudio.bat (equivalents de build.sh et
+    gxstudio.sh). Ils trouvent le JDK (JAVA_HOME ou PATH) et le SDK JavaFX
+    (variable JAVAFX, ou javafx-sdk-* a cote des scripts, dans C:\, le dossier
+    de l'utilisateur, Telechargements, Program Files) ; une variable JAVAFX
+    qui vise a cote est corrigee, et build.bat previent si JavaFX est plus
+    recent que le JDK. gxstudio.bat sans argument lance l'interface sans
+    garder de fenetre de commandes.
+  - construire-outils.bat / .sh (Windows) :
+    . miroirs MSYS2 satures (erreur HTTP 429) : pacman telecharge un fichier a
+      la fois et recommence jusqu'a 5 fois apres une pause ; en cas d'echec
+      final, relancer plus tard (les fichiers recus sont gardes) ;
+    . rasm avec gcc 14 et plus : declarations de salvador ajoutees
+      (en-tete force gx_salvador.h) ;
+    . Caprice32 : seulement cap32.exe (plus d'archive zip, la commande zip
+      n'est pas dans MSYS2), puis copie des DLL ;
+    . le .bat verifie que le .sh est de la meme version.
+  - copier-dll-caprice.bat : recopie a cote de cap32.exe les DLL de MSYS2
+    (SDL2, libpng, freetype...) ; sans elles Windows refuse de le lancer.
+  - reparer-sdcc.bat : contourne le bug de SDCC sous Windows "cannot execute
+    'cc1'" (cc1 recopie la ou sdcpp le cherche, puis test de compilation).
+  - Reglages : rasm, Caprice32 et SDCC sont cherches tout seuls (PATH, puis
+    outils/ a cote du studio, puis Program Files\SDCC sous Windows).
+  - JavaFX 24 et plus refuse (incompatible avec RichTextFX, l'editeur de
+    code : le studio se fermait au demarrage) ; la recherche automatique
+    prefere JavaFX 21. gxstudio.bat -c garde la console ; une erreur au
+    demarrage est aussi notee dans ~/.gxstudio/erreur.log.
+  - Caprice32 qui ne demarre pas (DLL manquante sous Windows) : la console
+    l'explique au lieu d'afficher seulement "Caprice32 ferme".
+  - lib/common/scroll.asm : la colonne qui apparait est dessinee par
+    scroll_apply, juste apres le changement de debut d'ecran (pendant le bord
+    bas), et non plus par scroll_to pendant l'affichage, ou elle clignotait
+    au bord gauche. scroll_column 3 fois plus rapide (adresse calculee une
+    fois par rangee, lignes deroulees, tuile non recalculee) : une image qui
+    dessine une colonne tient dans ses 20 ms. Memes appels, memes variables ;
+    scroll_column preserve IX et IY. Tuiles de 8 ou 16 lignes.
+  - lib/common/scroll8.asm : meme principe ; colonne et rangee du bas
+    dessinees par scroll8_apply, rangee du haut tout de suite par scroll8_to
+    (cachee dans l'image en cours) ; s8_row et s8_col reecrits (2 a 3 fois
+    plus rapides). Memes appels, toujours VAR scroll_vars,40.
+  Projets existants : recopier templates/lib/common/scroll.asm et scroll8.asm
+  dans leur lib/common.
 
 Nouveau en 0.5.2
   - Completion du code, comme dans un IDE : Ctrl+Espace dans l'editeur ouvre la
@@ -118,12 +397,15 @@ Commandes sans interface
   ./gxstudio.sh new  DOSSIER "Nom" CPC|CPC_PLUS|GX4000 RAM [MODE] [C]
   ./gxstudio.sh build DOSSIER [src/main.asm:LIGNE ...]
   ./gxstudio.sh run  DOSSIER
+  (Windows : gxstudio.bat new|build|run|import ..., memes arguments)
   ./gxstudio.sh import MUSIQUE.mid|.mp3|.wav SORTIE.snd [tempo] [secondes]
 
 Contenu
   src/        code Java (fr.gxstudio : model, gen, build, ui)
   templates/  bibliotheques Z80 (lib/plus, lib/cpc, lib/common, lib/c) et projets de depart
   exemples/   projets d exemple (CasseBrique, CasseBriqueC, decors, defilements)
-  libs/       RichTextFX (jar complet) pour build.sh
+  libs/       RichTextFX (jar complet) pour build.sh / build.bat
+  outils/     (cree par construire-outils) rasm et Caprice32 compiles
   caprice32/  correctif de fidelite CPC+ pour Caprice32
   doc/        documentation
+  *.sh / *.bat  scripts Linux / Windows (voir INSTALLATION.txt)

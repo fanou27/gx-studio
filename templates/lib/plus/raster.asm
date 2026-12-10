@@ -10,6 +10,22 @@
 ;   type 3 : "armement" (ligne 304) : passe a la table en attente (double tampon)
 ;   type 4 : couleur d'une encre quelconque : donnee = encre x &1000 + &0GRB
 ;            (tables produites par l'editeur de rasters du studio : RASTER_NOM)
+;   type 5 : (0.11.3) changement de mode et d'encres : la donnee pointe sur un
+;            bloc [valeur RMR (&80 + mode), n, puis n mots &0GRB des encres 0 a
+;            n-1]. Sert a l'ecran partage : salle en mode 0 en haut, panneau
+;            de texte en mode 1 en bas (le bloc peut etre en RAM, change par
+;            le jeu a chaque salle). Le bloc doit etre en page 0 ou en RAM.
+;            Exemple (ecran partage, mode 0 en haut, mode 1 de 144 a 199) :
+;              ecran:  db 143
+;                      db 5 : dw bloc_mode1 : db 199
+;                      db 5 : dw bloc_mode0 : db 201
+;                      db 2 : dw 0 : db ARM_LINE
+;                      db 3 : dw 0 : db 0
+;              bloc_mode1: db #81,4 : dw #0114,#0CF3,#0EFB,#03F2
+;              bloc_mode0: db #80,16 : dw ... (16 encres)
+; ATTENTION : le gestionnaire met un peu plus d'une ligne a programmer la
+; ligne suivante. Deux entrees doivent etre espacees d'au moins 2 lignes,
+; sinon la seconde est ratee et l'image suivante est fausse.
 ; Lignes au-dela de 255 : selon la machine (console, emulateurs), le registre
 ; PRI est compare au compteur de lignes sur 8 bits (p declenche aux lignes p
 ; ET p+256) ou sur 9 bits (p seulement). Le demarrage (pri_detect, boot.asm)
@@ -55,6 +71,8 @@ irq_handler:
         ld (ASIC_PRI),a
         jp irq_ret
 irq_any:                                ; type 4 : encre (bits 12-15 de la donnee) = &0GRB
+        dec a
+        jr nz,irq_mode                  ; type 5
         ld a,b
         ld (ASIC_PRI),a
         ld a,d
@@ -74,6 +92,23 @@ irq_ink:
         ld a,b
         ld (ASIC_PRI),a
         ld (ASIC_PAL+RASTER_INK*2),de
+        jp irq_ret
+irq_mode:                               ; type 5 : mode (Gate Array) puis n encres
+        ld a,b
+        ld (ASIC_PRI),a
+        ex de,hl                        ; HL = bloc
+        ld a,(hl)                       ; &80 + mode (ROM basse et haute actives)
+        inc hl
+        ld b,GA/256
+        out (c),a
+        ld a,(hl)                       ; nombre d'encres
+        inc hl
+        add a,a
+        jp z,irq_ret
+        ld c,a
+        ld b,0
+        ld de,ASIC_PAL
+        ldir
         jp irq_ret
 irq_end:
         ld a,(pri_arm)                 ; (mesuree au demarrage)

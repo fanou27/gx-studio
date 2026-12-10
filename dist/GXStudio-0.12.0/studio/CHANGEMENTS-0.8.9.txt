@@ -1,0 +1,19 @@
+GX Studio 0.8.9 - fichiers ouverts relus quand ils changent hors du studio
+=========================================================================
+
+CORRIGE
+  Un fichier source ouvert dans l'editeur puis remplace ou modifie hors du
+  studio (copie d'une nouvelle version, autre editeur) gardait l'ancien texte
+  a l'ecran ; s'il etait ensuite modifie dans le studio, l'enregistrement
+  (F7 / F5 enregistrent tout) ecrasait la nouvelle version du disque.
+  Maintenant, au retour dans la fenetre du studio et avant chaque
+  enregistrement / compilation :
+  - fichier non modifie dans l'editeur : relu, la console l'indique ;
+  - modifie des deux cotes : le studio demande quelle version garder
+    (« Version du disque » ou « Garder l'editeur »).
+
+VALIDATION
+  Mini Wolf ouvert avec src/main.asm a l'ecran, main.asm remplace sur le
+  disque par la version avec « ; gx: code-ram », puis F5 : la console liste
+  « code en RAM : &86F9-&86FB &9000-&9300 &9400-&95B0 » et le jeu tourne
+  avec la detection des plantages active, sans arret.

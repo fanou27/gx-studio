@@ -1,0 +1,35 @@
+GX Studio 0.11.3 - ecran partage par rasters (changement de mode)
+==================================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : le jeu « Meurtre au Louvre » (aventure isometrique, GX4000)
+affiche sa salle en mode 0 (16 couleurs, lignes 0-143) et son panneau de
+texte en mode 1 (40 colonnes, lignes 144-199), comme Les Reliques de
+Ramses II. Ramses avait pour cela sa propre interruption, ecrite a part :
+un jeu en C qui utilise la bibliotheque (gx_raster_start, gx_wait_frame)
+ne pouvait pas changer de mode en cours d'image, les tables raster ne
+savaient changer que des couleurs.
+
+NOUVEAU : entree raster de type 5 (lib/plus/raster.asm)
+  - La donnee pointe sur un bloc [valeur RMR, n, n encres &0GRB] :
+    la valeur RMR (&80 + mode, ROM basse et haute actives) est envoyee au
+    Gate Array, puis les encres 0 a n-1 sont recopiees dans l'ASIC.
+  - Le bloc peut etre en RAM : un jeu change les 16 encres de chaque salle
+    sans toucher a la table (le bloc est lu a chaque image).
+  - Tables ecrites en assembleur (exemple dans l'en-tete de raster.asm),
+    lancees depuis le C par gx_raster_start(table) comme les autres.
+  - Les types 0 a 4 ne changent pas : aucun projet existant n'est touche.
+    Un projet existant garde sa copie de lib/ ; pour en profiter, recopier
+    templates/lib/plus/raster.asm dans le lib/plus/ du projet.
+
+A SAVOIR (verifie dans l'emulateur integre)
+  - Le gestionnaire met un peu plus d'une ligne (entree de l'interruption,
+    lecture de la table) avant d'ecrire la ligne suivante dans PRI. Deux
+    entrees espacees d'une seule ligne (200 puis 201) : la seconde est
+    ratee, elle tombe a l'image suivante, et une image sur deux est fausse
+    (le panneau apparait en mode 0). Il faut au moins 2 lignes d'ecart.
+    C'est ecrit dans l'en-tete de raster.asm.
+
+Fichiers : templates/lib/plus/raster.asm ; version 0.11.3 dans pom.xml,
+StudioApp.java (A propos), LISEZMOI.txt, INSTALLATION.txt,
+tools/banc-essai. La documentation PDF reste celle de la 0.11.1.

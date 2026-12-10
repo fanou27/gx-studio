@@ -15,4 +15,11 @@ rm -rf out && mkdir -p out/classes
 cp -r src/main/resources/* out/classes/
 "$JBIN/jar" --create --file out/gxstudio.jar --main-class fr.gxstudio.Main -C out/classes .
 rm -rf out/classes
-echo "OK : out/gxstudio.jar"
+# outils des jeux d'enquete (0.12.0) : GenJeu, GenSalles, GenEnigmes compiles dans un jar, pour que les
+# projets les lancent avec un simple JRE (celui du pack) : java -cp gen-aventure.jar GenJeu
+A=templates/lib/aventure/outils
+mkdir -p out/aventure
+"$JBIN/javac" -encoding UTF-8 --release 17 -d out/aventure $A/GenJeu.java $A/GenSalles.java $A/GenEnigmes.java
+"$JBIN/jar" --create --file $A/gen-aventure.jar -C out/aventure .
+rm -rf out/aventure
+echo "OK : out/gxstudio.jar, $A/gen-aventure.jar"

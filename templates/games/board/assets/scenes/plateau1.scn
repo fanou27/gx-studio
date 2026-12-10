@@ -1,0 +1,13 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type board
+carte plateau1
+objet joueur 64 16
+objet gemme 512 16 points=10
+objet gemme 64 144 points=10
+objet gemme 256 48 points=10
+objet gemme 512 160 points=10
+objet caisse 192 80
+objet caisse 320 144
+objet garde 320 80 sens=horizontal lenteur=12
+objet garde 512 80 sens=vertical lenteur=16
+objet porte 256 160

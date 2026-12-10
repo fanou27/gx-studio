@@ -1,0 +1,90 @@
+GX Studio 0.7.0 - emulateur CPC integre
+=======================================
+
+QUOI
+  Un emulateur CPC ecrit en Java, dans le studio (paquetage fr.gxstudio.emu) :
+  portage du Caprice32 corrige par GX Studio (correctif 0.6.2).
+    Z80.java        processeur : switch des opcodes produits a partir de
+                    z80.cpp (tables de cycles, etats d'attente, IN/OUT au
+                    meme moment de l'instruction), macros traduites a la main
+    Cpc.java        memoire et banques (64 a 576 Ko), Gate Array, PPI,
+                    ports d'entree-sortie (z80_IN_handler / z80_OUT_handler)
+    Crtc.java       CRTC 6845, moniteur, interruptions du Gate Array, rendu
+                    de l'image (crtc.cpp, avec le defilement fin du CPC+)
+    Fdc.java        controleur de disquettes uPD765A (fdc.cpp)
+    Disk.java       images .dsk normales et etendues (lecture, ecriture)
+    Psg.java        registres de l'AY-3-8912 (clavier) ; synthese a venir
+    Asic.java       ASIC du CPC+ : a venir
+    Disassembler    desassembleur (meme table z80_opcodes.txt, meme texte)
+    EmuSession      fil d'emulation (50 images/s ou vitesse max), debogueur
+                    et serveur gxdebug : meme protocole que le Caprice32
+                    corrige (pause, step, over, out, bp, mem, ram, poke, dis,
+                    hist, histrom, jumps, prof, guard..., shot, key, psg, rom)
+    EmuWindow       fenetre : ecran, clavier, manette au clavier, barre
+                    d'outils (pause, pas, reinitialiser, vitesse, capture,
+                    disquette), F6 / F8 / F10 / F11 comme dans le studio
+    Keyboard        matrice du clavier CPC
+  ROM du 464, 664, 6128 et d'AMSDOS dans le programme (src/main/resources),
+  les memes que Caprice32 distribue.
+
+  F5 sur un projet CPC (disquette) : ouvre l'emulateur integre, insere la
+  disquette, tape RUN"NOM, relie le panneau de debogage, envoie les gardes
+  de plantage. CPC+ / GX4000 : Caprice32, comme avant (le studio l'ecrit
+  dans la console). Outils > Reglages : "Emulateur integre pour les projets
+  CPC" (reglage emulator=integre|caprice32 de ~/.gxstudio/settings.properties).
+
+POURQUOI
+  - Rien a installer ni a compiler pour emuler un projet CPC (ni Caprice32,
+    ni MSYS2 sous Windows) : les ROM sont dans le programme.
+  - Traquer les plantages et les gels : le debogueur a la main sur chaque
+    instruction ; les memes outils que sous Caprice32 (pas a pas, historique
+    de 4 096 adresses, sauts, profil, gardes, Ctrl+F7) sans dependre d'un
+    programme exterieur.
+  - Base pour la suite : son, ASIC du CPC+, cartouches, puis outils de
+    debogage propres a l'emulateur integre (points d'arret conditionnels,
+    surveillance des ecritures, retour en arriere).
+
+VERIFIE
+  - Comparaison instruction par instruction avec le Caprice32 du studio
+    (trace des registres, des compteurs du CRTC et du Gate Array, des
+    interruptions a chaque instruction, touches injectees au meme moment) :
+      demarrage du BASIC du 6128 : 3 000 000 d'instructions identiques ;
+      RUN"BOULDER (Boulder Dash, disquette) : chargement puis partie,
+      60 000 000 d'instructions identiques.
+  - Tutoriel, Ex19 (overscan) : tourne, gardes armees, pas de fausse alerte ;
+    avec un POP de trop dans la boucle : arret crash:sp SP=&4002, l'onglet
+    Plantage montre main.asm:69 "pop hl" comme avec Caprice32.
+  - Pas a pas, pas par-dessus (CALL read_joy saute), sortie de routine
+    (retour a l'appelant), points d'arret, pause, historique, sauts, PSG.
+  - Exemple DemoScroll8CPC : defilement, manette au clavier, pause et pas a
+    pas avec la ligne courante dans boot_cpc.asm.
+  - Vitesse : environ 20 fois le temps reel sur un PC de bureau.
+
+AUSSI DANS CETTE VERSION
+  - Nouveau projet propose Documents/GXStudio-projets (sinon
+    ~/GXStudio-projets) au lieu de ~/gxstudio, qui est le dossier
+    d'installation du pack sous Linux (et le meme dossier sous Windows) :
+    une desinstallation l'aurait efface avec les projets.
+  - Documentation : 1.5 "Ou se trouvent les fichiers une fois installe",
+    4.0 "L'emulateur integre", tableau des classes (7), limites (8) ;
+    INSTALLATION.txt section 5 ; LISEZMOI du pack.
+
+LIMITES
+  Emulateur integre : pas de son, pas d'ASIC (CPC+ / GX4000 : Caprice32),
+  pas de cassette, d'imprimante ni de Multiface. Clavier QWERTY du CPC
+  (sur AZERTY : lettres comme sur la touche, chiffres au pave numerique).
+
+FICHIERS
+  nouveaux : src/main/java/fr/gxstudio/emu/*.java,
+             src/main/resources/fr/gxstudio/emu/ (ROM, z80_opcodes.txt),
+             CHANGEMENTS-0.7.0.txt
+  modifies : ui/StudioApp.java (F5, arret, Reglages), build/Settings.java
+             (emulator, defaultProjectsDir), pom.xml (0.7.0), doc/content*.py
+             et PDF, LISEZMOI.txt, INSTALLATION.txt, pack/modele/LISEZMOI.txt,
+             pack/modele/Installation_rapide_GXStudio.odt/.pdf
+  Le correctif de Caprice32 ne change pas (0.6.2) : une mise a jour par le
+  pack ne reconstruit pas Caprice32.
+
+LICENCE
+  L'emulateur integre est un portage de Caprice32 (GPL v2) : ces fichiers
+  sont sous GPL v2 ou ulterieure, comme Caprice32.

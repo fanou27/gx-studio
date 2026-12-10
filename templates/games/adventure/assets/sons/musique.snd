@@ -1,0 +1,17 @@
+; Une maison tranquille (composition originale pour GX Studio)
+canal 0
+vitesse 44
+duree 44
+boucle
+volume A 11
+relache A 5
+volume B 9
+relache B 2
+A: E4 - - G4 C5 - - B4 A4 - - G4 E4 - - -
+A: F4 - - A4 D5 - - C5 B4 - - A4 G4 - - -
+A: E4 - - G4 C5 - - E5 D5 - - C5 B4 - - -
+A: A4 - - B4 C5 - - B4 C5 - - - - - - -
+B: C3 - G2 - C3 - G2 - A2 - E2 - A2 - E2 -
+B: D3 - A2 - D3 - A2 - G2 - D2 - G2 - D2 -
+B: C3 - G2 - C3 - G2 - G2 - D2 - G2 - D2 -
+B: F2 - C3 - G2 - D3 - C3 - - - - - - -

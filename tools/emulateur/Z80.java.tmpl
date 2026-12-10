@@ -1,0 +1,438 @@
+/*
+ * GX Studio - emulateur CPC integre : processeur Z80.
+ * Portage Java du Z80 de Caprice32 (src/z80.cpp, (c) 1997-2004 Ulrich Doewich, GPL v2),
+ * avec ses tables de cycles et ses etats d'attente : memes temps a l'instruction pres que le
+ * Caprice32 du studio, ce que verifie la comparaison pas a pas (outil de trace).
+ * Les switch des opcodes sont produits par tools/gen_z80.py a partir de z80.cpp.
+ *
+ * Ce programme est un logiciel libre ; vous pouvez le redistribuer et/ou le modifier selon les
+ * termes de la GNU General Public License version 2 ou ulterieure.
+ */
+package fr.gxstudio.emu;
+
+/** Le Z80 du CPC. Le reste de la machine est vu par {@link Bus}. */
+public final class Z80 {
+
+    /** Ce que le processeur voit de la machine. */
+    public interface Bus {
+        int read(int addr);
+        void write(int addr, int val);
+        int in(int port);
+        void out(int port, int val);
+        /** temps ecoule, en cycles (multiple de 4 : 1 us), comme z80_wait_states */
+        void waitStates(int cycles);
+        /** octet de poids faible du vecteur en mode 2 (ASIC du CPC+) */
+        int interruptVector();
+        /** acceptation d'une interruption : le Gate Array efface le bit 5 de son compteur */
+        void interruptAccepted();
+    }
+
+    public static final int Sflag = 0x80, Zflag = 0x40, Hflag = 0x10, Pflag = 0x04, Vflag = 0x04,
+            Nflag = 0x02, Cflag = 0x01, Xflags = 0x28, CF = 0x01;
+
+    // registres (8 bits en int 0..255, 16 bits en int 0..65535)
+    public int A, F, B, C, D, E, H, L;
+    public int AFx, BCx, DEx, HLx;
+    public int IX, IY, SP, PC;
+    public int I, R, Rb7, IFF1, IFF2, IM, HALT;
+    public int EI_issued, int_pending;
+    /** cycles de l'instruction en cours (iCycleCount de Caprice32) */
+    public int cyc;
+    int iWSAdjust;
+
+    private final Bus bus;
+
+    public Z80(Bus bus) { this.bus = bus; reset(); }
+
+    public void reset() {
+        A = F = B = C = D = E = H = L = 0;
+        AFx = BCx = DEx = HLx = 0;
+        SP = PC = 0;
+        I = R = Rb7 = IFF1 = IFF2 = IM = HALT = 0;
+        EI_issued = int_pending = 0;
+        IX = IY = 0xFFFF;
+        F = Zflag;
+        cyc = 0; iWSAdjust = 0;
+    }
+
+    // ------------------------------------------------------------------ paires
+    public int AF() { return (A << 8) | F; }
+    public int BC() { return (B << 8) | C; }
+    public int DE() { return (D << 8) | E; }
+    public int HL() { return (H << 8) | L; }
+    public void setAF(int v) { A = (v >> 8) & 0xFF; F = v & 0xFF; }
+    public void setBC(int v) { B = (v >> 8) & 0xFF; C = v & 0xFF; }
+    public void setDE(int v) { D = (v >> 8) & 0xFF; E = v & 0xFF; }
+    public void setHL(int v) { H = (v >> 8) & 0xFF; L = v & 0xFF; }
+    int IXh() { return IX >> 8; }
+    int IXl() { return IX & 0xFF; }
+    int IYh() { return IY >> 8; }
+    int IYl() { return IY & 0xFF; }
+    void setIXh(int v) { IX = (IX & 0xFF) | ((v & 0xFF) << 8); }
+    void setIXl(int v) { IX = (IX & 0xFF00) | (v & 0xFF); }
+    void setIYh(int v) { IY = (IY & 0xFF) | ((v & 0xFF) << 8); }
+    void setIYl(int v) { IY = (IY & 0xFF00) | (v & 0xFF); }
+
+    // ------------------------------------------------------------------ memoire
+    private int rd(int a) { return bus.read(a & 0xFFFF); }
+    private void wr(int a, int v) { bus.write(a & 0xFFFF, v & 0xFF); }
+    private int in(int port) { return bus.in(port & 0xFFFF) & 0xFF; }
+    private void out(int port, int v) { bus.out(port & 0xFFFF, v & 0xFF); }
+    private int pcInc() { int p = PC; PC = (PC + 1) & 0xFFFF; return p; }
+    private int rd16pc() { int lo = rd(pcInc()); int hi = rd(pcInc()); return lo | (hi << 8); }
+    private void waitStates() { if (cyc != 0) bus.waitStates(cyc); }
+
+    // ------------------------------------------------------------------ boucle (z80_execute)
+    /**
+     * Une instruction, puis le temps qu'elle a dure, puis les interruptions : le corps de la
+     * boucle de z80_execute, sans les tests de fin d'image (faits par la machine).
+     */
+    public void step() {
+        execMain();
+        waitStates();
+        if (EI_issued != 0) {
+            if (--EI_issued == 0) {
+                IFF1 = IFF2 = Pflag;
+                if (int_pending != 0) interrupt();
+            }
+        } else if (int_pending != 0) {
+            interrupt();
+        }
+        iWSAdjust = 0;
+    }
+
+    private void interrupt() {
+        if (IFF1 == 0) return;
+        R = (R + 1) & 0xFF;
+        IFF1 = IFF2 = 0;
+        int_pending = 0;
+        bus.interruptAccepted();
+        if (HALT != 0) { HALT = 0; PC = (PC + 1) & 0xFFFF; }
+        if (IM < 2) {
+            cyc = 20;
+            if (iWSAdjust != 0) cyc -= 4;
+            bus.interruptVector();      // acquitte l'interruption dans l'ASIC aussi en IM 0 / 1 (Caprice32 2026-10)
+            rst(0x0038);
+            waitStates();
+        } else {
+            cyc = 28;
+            if (iWSAdjust != 0) cyc -= 4;
+            SP = (SP - 1) & 0xFFFF; wr(SP, PC >> 8);
+            SP = (SP - 1) & 0xFFFF; wr(SP, PC & 0xFF);
+            int addr = bus.interruptVector() & 0xFF | (I << 8);
+            int lo = rd(addr); int hi = rd(addr + 1);
+            PC = lo | (hi << 8);
+            waitStates();
+        }
+    }
+
+    /** Arret NMI du Multiface 2 (non utilise par GX Studio, garde pour la fidelite). */
+    public void nmi() {
+        R = (R + 1) & 0xFF; IFF1 = 0; EI_issued = 0;
+        cyc = 20; if (iWSAdjust != 0) cyc -= 4;
+        rst(0x0066); waitStates();
+    }
+
+    // ------------------------------------------------------------------ tables
+    static final int[] SZ = new int[256], SZ_BIT = new int[256], SZP = new int[256],
+            SZHV_inc = new int[256], SZHV_dec = new int[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            int p = Integer.bitCount(i);
+            SZ[i] = i != 0 ? i & Sflag : Zflag;
+            SZ[i] |= (i & Xflags);
+            SZ_BIT[i] = i != 0 ? i & Sflag : Zflag | Pflag;
+            SZ_BIT[i] |= (i & Xflags);
+            SZP[i] = SZ[i] | ((p & 1) != 0 ? 0 : Pflag);
+            SZHV_inc[i] = SZ[i];
+            if (i == 0x80) SZHV_inc[i] |= Vflag;
+            if ((i & 0x0f) == 0x00) SZHV_inc[i] |= Hflag;
+            SZHV_dec[i] = SZ[i] | Nflag;
+            if (i == 0x7f) SZHV_dec[i] |= Vflag;
+            if ((i & 0x0f) == 0x0f) SZHV_dec[i] |= Hflag;
+        }
+    }
+    static final int[][] IREP_TMP1 = {{0, 0, 1, 0}, {0, 1, 0, 1}, {1, 0, 1, 1}, {0, 1, 1, 0}};
+    static final int[][] DREP_TMP1 = {{0, 1, 0, 0}, {1, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 1}};
+    static final int Oa = 8, Oa_ = 4, Ia = 12, Ia_ = 0, Ox = 8, Ox_ = 4, Oy = 12, Oy_ = 4, Ix = 12, Ix_ = 0, Iy = 16, Iy_ = 0;
+%TABLES%
+    static final int[] DAATable = {
+%DAA%
+    };
+
+    // ------------------------------------------------------------------ macros de z80.cpp
+    private void adc(int val) {
+        int res = A + val + (F & Cflag);
+        F = SZ[res & 0xff] | ((res >> 8) & Cflag) | ((A ^ res ^ val) & Hflag) | (((val ^ A ^ 0x80) & (val ^ res) & 0x80) >> 5);
+        A = res & 0xFF;
+    }
+    private void add(int val) {
+        int res = A + val;
+        F = SZ[res & 0xff] | ((res >> 8) & Cflag) | ((A ^ res ^ val) & Hflag) | (((val ^ A ^ 0x80) & (val ^ res) & 0x80) >> 5);
+        A = res & 0xFF;
+    }
+    private int add16(int dest, int src) {
+        int res = dest + src;
+        F = (F & (Sflag | Zflag | Vflag)) | (((dest ^ res ^ src) >> 8) & Hflag) | ((res >> 16) & Cflag) | ((res >> 8) & Xflags);
+        return res & 0xFFFF;
+    }
+    private void and(int val) { A &= val; F = SZP[A] | Hflag; }
+    private void or(int val) { A = (A | val) & 0xFF; F = SZP[A]; }
+    private void xor(int val) { A = (A ^ val) & 0xFF; F = SZP[A]; }
+    private void call() {
+        int lo = rd(pcInc()); int hi = rd(pcInc());
+        SP = (SP - 1) & 0xFFFF; wr(SP, PC >> 8);
+        SP = (SP - 1) & 0xFFFF; wr(SP, PC & 0xFF);
+        PC = lo | (hi << 8);
+    }
+    private void cp(int val) {
+        int res = A - val;
+        F = (SZ[res & 0xff] & (Sflag | Zflag)) | (val & Xflags) | ((res >> 8) & Cflag) | Nflag | ((A ^ res ^ val) & Hflag)
+                | ((((val ^ A) & (A ^ res)) >> 5) & Vflag);
+    }
+    private void daa() {
+        int idx = A;
+        if ((F & Cflag) != 0) idx |= 0x100;
+        if ((F & Hflag) != 0) idx |= 0x200;
+        if ((F & Nflag) != 0) idx |= 0x400;
+        setAF(DAATable[idx]);
+    }
+    private int dec(int v) { v = (v - 1) & 0xFF; F = (F & Cflag) | SZHV_dec[v]; return v; }
+    private int inc(int v) { v = (v + 1) & 0xFF; F = (F & Cflag) | SZHV_inc[v]; return v; }
+    private void jr() {
+        int offset = (byte) rd(PC);
+        PC = (PC + offset + 1) & 0xFFFF;
+    }
+    private void exx() {
+        int t = BC(); setBC(BCx); BCx = t;
+        t = DE(); setDE(DEx); DEx = t;
+        t = HL(); setHL(HLx); HLx = t;
+    }
+    private void exAF() { int t = AF(); setAF(AFx); AFx = t; }
+    private void exDEHL() { int t = DE(); setDE(HL()); setHL(t); }
+    private int exSP(int reg) {
+        int lo = rd(SP); SP = (SP + 1) & 0xFFFF;
+        int hi = rd(SP);
+        wr(SP, reg >> 8); SP = (SP - 1) & 0xFFFF;
+        wr(SP, reg & 0xFF);
+        return lo | (hi << 8);
+    }
+    private void jp() {
+        int lo = rd(pcInc()); int hi = rd(PC);
+        PC = lo | (hi << 8);
+    }
+    private int ld16mem() {
+        int addr = rd16pc();
+        int lo = rd(addr); int hi = rd(addr + 1);
+        return lo | (hi << 8);
+    }
+    private void ldmem16(int reg) {
+        int addr = rd16pc();
+        wr(addr, reg & 0xFF); wr(addr + 1, reg >> 8);
+    }
+    private int pop() {
+        int lo = rd(SP); SP = (SP + 1) & 0xFFFF;
+        int hi = rd(SP); SP = (SP + 1) & 0xFFFF;
+        return lo | (hi << 8);
+    }
+    private void push(int reg) {
+        SP = (SP - 1) & 0xFFFF; wr(SP, reg >> 8);
+        SP = (SP - 1) & 0xFFFF; wr(SP, reg & 0xFF);
+    }
+    private void ret() { PC = pop(); }
+    private void rla() {
+        int res = ((A << 1) | (F & Cflag)) & 0xFF;
+        int carry = (A & 0x80) != 0 ? Cflag : 0;
+        F = (F & (Sflag | Zflag | Pflag)) | carry | (res & Xflags);
+        A = res;
+    }
+    private void rlca() {
+        A = ((A << 1) | (A >> 7)) & 0xFF;
+        F = (F & (Sflag | Zflag | Pflag)) | (A & (Xflags | Cflag));
+    }
+    private void rra() {
+        int res = ((A >> 1) | (F << 7)) & 0xFF;
+        int carry = (A & 0x01) != 0 ? Cflag : 0;
+        F = (F & (Sflag | Zflag | Pflag)) | carry | (res & Xflags);
+        A = res;
+    }
+    private void rrca() {
+        F = (F & (Sflag | Zflag | Pflag)) | (A & Cflag);
+        A = ((A >> 1) | (A << 7)) & 0xFF;
+        F |= (A & Xflags);
+    }
+    private void rst(int addr) {
+        SP = (SP - 1) & 0xFFFF; wr(SP, PC >> 8);
+        SP = (SP - 1) & 0xFFFF; wr(SP, PC & 0xFF);
+        PC = addr;
+    }
+    private void sbc(int val) {
+        int res = A - val - (F & Cflag);
+        F = SZ[res & 0xff] | ((res >> 8) & Cflag) | Nflag | ((A ^ res ^ val) & Hflag) | (((val ^ A) & (A ^ res) & 0x80) >> 5);
+        A = res & 0xFF;
+    }
+    private void sub(int val) {
+        int res = A - val;
+        F = SZ[res & 0xff] | ((res >> 8) & Cflag) | Nflag | ((A ^ res ^ val) & Hflag) | (((val ^ A) & (A ^ res) & 0x80) >> 5);
+        A = res & 0xFF;
+    }
+    private void bit(int b, int reg) { F = (F & Cflag) | Hflag | SZ_BIT[reg & (1 << b)]; }
+    private static int resb(int b, int val) { return val & ~(1 << b) & 0xFF; }
+    private static int setb(int b, int val) { return (val | (1 << b)) & 0xFF; }
+    private int rlcb(int val) {
+        int carry = (val & 0x80) != 0 ? Cflag : 0;
+        int res = ((val << 1) | (val >> 7)) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int rlb(int val) {
+        int carry = (val & 0x80) != 0 ? Cflag : 0;
+        int res = ((val << 1) | (F & Cflag)) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int rrcb(int val) {
+        int carry = (val & 0x01) != 0 ? Cflag : 0;
+        int res = ((val >> 1) | (val << 7)) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int rrb(int val) {
+        int carry = (val & 0x01) != 0 ? Cflag : 0;
+        int res = ((val >> 1) | (F << 7)) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int slab(int val) {
+        int carry = (val & 0x80) != 0 ? Cflag : 0;
+        int res = (val << 1) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int sllb(int val) {
+        int carry = (val & 0x80) != 0 ? Cflag : 0;
+        int res = ((val << 1) | 0x01) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int srab(int val) {
+        int carry = (val & 0x01) != 0 ? Cflag : 0;
+        int res = ((val >> 1) | (val & 0x80)) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private int srlb(int val) {
+        int carry = (val & 0x01) != 0 ? Cflag : 0;
+        int res = (val >> 1) & 0xff;
+        F = SZP[res] | carry; return res;
+    }
+    private void adc16(int reg) {
+        int hl = HL();
+        int res = hl + reg + (F & Cflag);
+        F = (((hl ^ res ^ reg) >> 8) & Hflag) | ((res >> 16) & Cflag) | ((res >> 8) & (Sflag | Xflags))
+                | ((res & 0xffff) != 0 ? 0 : Zflag) | (((reg ^ hl ^ 0x8000) & (reg ^ res) & 0x8000) >> 13);
+        setHL(res);
+    }
+    private void sbc16(int reg) {
+        int hl = HL();
+        int res = hl - reg - (F & Cflag);
+        F = (((hl ^ res ^ reg) >> 8) & Hflag) | Nflag | ((res >> 16) & Cflag) | ((res >> 8) & (Sflag | Xflags))
+                | ((res & 0xffff) != 0 ? 0 : Zflag) | (((reg ^ hl) & (hl ^ res) & 0x8000) >> 13);
+        setHL(res);
+    }
+    private void cpd() {
+        int val = rd(HL());
+        int res = (A - val) & 0xFF;
+        setHL(HL() - 1); setBC(BC() - 1);
+        F = (F & Cflag) | (SZ[res] & ~Xflags) | ((A ^ val ^ res) & Hflag) | Nflag;
+        if ((F & Hflag) != 0) res = (res - 1) & 0xFF;
+        if ((res & 0x02) != 0) F |= 0x20;
+        if ((res & 0x08) != 0) F |= 0x08;
+        if (BC() != 0) F |= Vflag;
+    }
+    private void cpi() {
+        int val = rd(HL());
+        int res = (A - val) & 0xFF;
+        setHL(HL() + 1); setBC(BC() - 1);
+        F = (F & Cflag) | (SZ[res] & ~Xflags) | ((A ^ val ^ res) & Hflag) | Nflag;
+        if ((F & Hflag) != 0) res = (res - 1) & 0xFF;
+        if ((res & 0x02) != 0) F |= 0x20;
+        if ((res & 0x08) != 0) F |= 0x08;
+        if (BC() != 0) F |= Vflag;
+    }
+    private void cpdr(int op) { cpd(); if (BC() != 0 && (F & Zflag) == 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; iWSAdjust++; } }
+    private void cpir(int op) { cpi(); if (BC() != 0 && (F & Zflag) == 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; iWSAdjust++; } }
+    private void ind() {
+        int io = in(BC());
+        B = (B - 1) & 0xFF;
+        wr(HL(), io);
+        setHL(HL() - 1);
+        F = SZ[B];
+        if ((io & Sflag) != 0) F |= Nflag;
+        if (((((C - 1) & 0xff) + io) & 0x100) != 0) F |= Hflag | Cflag;
+        if (((DREP_TMP1[C & 3][io & 3] ^ BREG_TMP2[B] ^ (C >> 2) ^ (io >> 2)) & 1) != 0) F |= Pflag;
+    }
+    private void indr(int op) { ind(); if (B != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void ini() {
+        int io = in(BC());
+        B = (B - 1) & 0xFF;
+        wr(HL(), io);
+        setHL(HL() + 1);
+        F = SZ[B];
+        if ((io & Sflag) != 0) F |= Nflag;
+        if (((((C + 1) & 0xff) + io) & 0x100) != 0) F |= Hflag | Cflag;
+        if (((IREP_TMP1[C & 3][io & 3] ^ BREG_TMP2[B] ^ (C >> 2) ^ (io >> 2)) & 1) != 0) F |= Pflag;
+    }
+    private void inir(int op) { ini(); if (B != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void ldd() {
+        int io = rd(HL());
+        wr(DE(), io);
+        F &= Sflag | Zflag | Cflag;
+        if (((A + io) & 0x02) != 0) F |= 0x20;
+        if (((A + io) & 0x08) != 0) F |= 0x08;
+        setHL(HL() - 1); setDE(DE() - 1); setBC(BC() - 1);
+        if (BC() != 0) F |= Vflag;
+    }
+    private void lddr(int op) { ldd(); if (BC() != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void ldi() {
+        int io = rd(HL());
+        wr(DE(), io);
+        F &= Sflag | Zflag | Cflag;
+        if (((A + io) & 0x02) != 0) F |= 0x20;
+        if (((A + io) & 0x08) != 0) F |= 0x08;
+        setHL(HL() + 1); setDE(DE() + 1); setBC(BC() - 1);
+        if (BC() != 0) F |= Vflag;
+    }
+    private void ldir(int op) { ldi(); if (BC() != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void neg() { int value = A; A = 0; sub(value); }
+    private void outd() {
+        int io = rd(HL());
+        B = (B - 1) & 0xFF;
+        out(BC(), io);
+        setHL(HL() - 1);
+        F = SZ[B];
+        if ((io & Sflag) != 0) F |= Nflag;
+        if (((((C - 1) & 0xff) + io) & 0x100) != 0) F |= Hflag | Cflag;
+        if (((DREP_TMP1[C & 3][io & 3] ^ BREG_TMP2[B] ^ (C >> 2) ^ (io >> 2)) & 1) != 0) F |= Pflag;
+    }
+    private void otdr(int op) { outd(); if (B != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void outi() {
+        int io = rd(HL());
+        B = (B - 1) & 0xFF;
+        out(BC(), io);
+        setHL(HL() + 1);
+        F = SZ[B];
+        if ((io & Sflag) != 0) F |= Nflag;
+        if (((((C + 1) & 0xff) + io) & 0x100) != 0) F |= Hflag | Cflag;
+        if (((IREP_TMP1[C & 3][io & 3] ^ BREG_TMP2[B] ^ (C >> 2) ^ (io >> 2)) & 1) != 0) F |= Pflag;
+    }
+    private void otir(int op) { outi(); if (B != 0) { cyc += CC_EX[op]; PC = (PC - 2) & 0xFFFF; } }
+    private void rld() {
+        int n = rd(HL());
+        wr(HL(), (n << 4) | (A & 0x0f));
+        A = (A & 0xf0) | (n >> 4);
+        F = (F & Cflag) | SZP[A];
+    }
+    private void rrd() {
+        int n = rd(HL());
+        wr(HL(), (n >> 4) | (A << 4));
+        A = (A & 0xf0) | (n & 0x0f);
+        F = (F & Cflag) | SZP[A];
+    }
+
+    // ------------------------------------------------------------------ opcodes (genere)
+%OPS%
+}

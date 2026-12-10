@@ -1,0 +1,85 @@
+GX Studio 0.5.4 - ce qui a change et pourquoi
+(c) 2026 ALONSO Stephane [Fanou]
+==================================================================
+
+Nouveau en 0.5.4
+  Une seule modification du studio (fichier modifie :
+  src/main/java/fr/gxstudio/build/CCompiler.java, methode write), plus le
+  numero de version (pom.xml, fenetre A propos, documentation).
+
+  - Ce qui change : en plus de build/c_code.asm (inchange), le studio ecrit
+    maintenant le code C en morceaux separes dans build/c/ :
+      build/c/init.asm        c_init (valeurs initiales des variables du C)
+      build/c/<module>.asm    le code et les constantes d'UN fichier C
+                              (src_main.asm pour src/main.c...) ou d'une
+                              routine de SDCC (rt_divunsigned.asm...)
+      build/c/data.asm        valeurs initiales et adresses des variables
+      build/c/modules.txt     la liste des modules
+  - Pourquoi : jusqu'ici tout le C allait d'un bloc (c_code.asm) dans la
+    page 0 de la cartouche (16 Ko avec la bibliotheque et l'ecran de
+    presentation). Un gros jeu en C ne tenait plus : F-TYPE debordait de la
+    page 0. Avec les morceaux separes, main.asm range chaque fichier C ou il
+    veut : page 0 (en &0000) ou page de donnees (en &C000) d'une cartouche,
+    ou zones de memoire choisies sur CPC (entre les lignes d'un panneau, au
+    dessus de &8000...).
+  - Ce qui ne change pas : un projet qui inclut build/c_code.asm marche
+    exactement comme avant (rien a modifier). Les modeles (templates) aussi.
+  - Comment s'en servir : dans main.asm, remplacer
+        include "../build/c_code.asm"
+    par init.asm, les modules voulus a l'endroit voulu, puis data.asm, par ex.
+        include "../build/c/init.asm"           ; page 0
+        include "../build/c/lib_c_gx.asm"
+        include "../build/c/rt_crtenter.asm"     ; (routines de SDCC utilisees)
+        include "../build/c/src_player.asm"
+        ...                                      ; page 2, en &C000 :
+        include "../build/c/src_main.asm"
+        include "../build/c/data.asm"
+    Chaque module utilise par le programme doit etre inclus une fois (sinon
+    rasm signale une etiquette inconnue) ; voir build/c/modules.txt.
+  - Regles a respecter (CPC+ / GX4000) : du code C en page 2 tourne parce que
+    la page 2 reste visible en &C000 pendant que le C s'execute ; la seule
+    routine qui change de page (copie d'une image de sprite, page 1) est en
+    page 0 et remet la page 2 avant de revenir. Mais TOUT CE QUE LIT
+    L'INTERRUPTION doit rester en page 0 ou en RAM : les tables raster
+    lues pendant la copie d'une image de sprite donnaient des couleurs au
+    hasard (vu dans F-TYPE : tables raster deplacees dans un fichier C range
+    en page 0).
+  - Regle sur CPC 128 Ko : du code place en &4000-&7FFF disparait quand une
+    banque (&C4-&C7) y est visible ; n'y mettre que du code qui ne tourne
+    jamais a ce moment-la, et rien que l'interruption lit (sons...).
+  - Exemples : F-TYPE (CPC+, cartouche) et F-TYPE CPC (CPC 6128, disquette)
+    utilisent ce decoupage ; voir leur main.asm et leur documentation.
+
+
+Fichiers modifies
+  src/main/java/fr/gxstudio/build/CCompiler.java  methode write() : ajout
+      de l'ecriture de build/c/ (code ci-dessous), rien d'autre ne change
+  src/main/java/fr/gxstudio/ui/StudioApp.java      fenetre A propos : 0.5.4
+  pom.xml                                          version 0.5.4
+  LISEZMOI.txt, INSTALLATION.txt                   version, ce chapitre
+  doc/content.py, doc/content_en.py                version, chapitre 6.9,
+      paragraphe 6.3, limites (chapitre 8) ; PDF FR et EN regeneres
+  out/gxstudio.jar                                 recompile (build.sh)
+
+Code ajoute dans CCompiler.write(), apres l'ecriture de c_code.asm
+------------------------------------------------------------------
+        // Les memes morceaux, separes, pour les projets qui repartissent le C sur plusieurs
+        // pages de la cartouche (page 0 en &0000, page de donnees en &C000) :
+        //   build/c/init.asm (c_init), build/c/<module>.asm (code + constantes d'un fichier),
+        //   build/c/data.asm (valeurs initiales, adresses des variables).
+        // main.asm inclut soit c_code.asm, soit init.asm + les modules ou il veut + data.asm.
+        String all = sb.toString();
+        Path cdir = p.build().resolve("c");
+        Files.createDirectories(cdir);
+        int a = all.indexOf("c_init:"), b = all.indexOf("; ======== "), c = all.indexOf("\nc_initializer:");
+        if (b < 0) b = c;
+        Files.writeString(cdir.resolve("init.asm"), "; genere par GX Studio : c_init\n" + all.substring(a, b), StandardCharsets.ISO_8859_1);
+        Files.writeString(cdir.resolve("data.asm"), "; genere par GX Studio : donnees du C\n" + all.substring(c + 1), StandardCharsets.ISO_8859_1);
+        StringBuilder list = new StringBuilder("; genere par GX Studio : modules du C (build/c/<module>.asm)\n");
+        for (SdccToRasm.Module m : mods) {
+            StringBuilder ms = new StringBuilder("; ======== ").append(m.name).append('\n');
+            for (String l : m.code) ms.append(l).append('\n');
+            Files.writeString(cdir.resolve(m.name + ".asm"), ms.toString(), StandardCharsets.ISO_8859_1);
+            list.append("; ").append(m.name).append('\n');
+        }
+        Files.writeString(cdir.resolve("modules.txt"), list.toString(), StandardCharsets.ISO_8859_1);

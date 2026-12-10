@@ -1,0 +1,33 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type platform
+carte niveau1
+objet joueur 192 240
+objet piece 400 216 points=5
+objet piece 656 216 points=5
+objet piece 1168 216 points=5
+objet piece 1424 192 points=5
+objet piece 1744 192 points=5
+objet piece 2192 216 points=5
+objet piece 2448 216 points=5
+objet piece 3088 216 points=5
+objet piece 3408 176 points=5
+objet piece 3600 176 points=5
+objet piece 4368 216 points=5
+objet piece 4624 200 points=5
+objet piece 5200 216 points=5
+objet piece 5520 216 points=5
+objet piece 5776 216 points=5
+objet piece 528 184 points=5
+objet piece 656 184 points=5
+objet piece 2128 152 points=5
+objet piece 2256 152 points=5
+objet piece 2384 152 points=5
+objet piece 3856 152 points=5
+objet piece 3984 152 points=5
+objet boulon 768 240 vitesse=2 ronde=150 points=20
+objet boulon 1792 216 vitesse=2 ronde=200 points=20
+objet boulon 3008 240 vitesse=2 ronde=120 points=20
+objet boulon 3520 200 vitesse=2 ronde=150 points=20
+objet boulon 4736 224 vitesse=2 ronde=200 points=20
+objet boulon 5312 240 vitesse=2 ronde=150 points=20
+objet drapeau 5952 240

@@ -1,0 +1,19 @@
+; explosion (bruit sur la voie C)
+canal 2
+vitesse 0
+NOISE 6
+VOL C 15
+PAUSE 312
+NOISE 9
+VOL C 14
+PAUSE 312
+NOISE 12
+VOL C 12
+PAUSE 312
+NOISE 15
+VOL C 10
+PAUSE 312
+NOISE 20
+VOL C 7
+PAUSE 312
+VOL C 0

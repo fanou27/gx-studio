@@ -10,13 +10,21 @@
 ; gauche est alors elargi d'un caractere (bit 7) pour cacher la colonne qui
 ; se dessine.
 ;
+; La colonne qui apparait n'est PAS dessinee par scroll_to : elle est mise en
+; attente et dessinee par scroll_apply, juste apres le changement de R12/R13,
+; pendant le bord bas. Dessinee plus tot (pendant l'affichage), elle se
+; trouvait a l'adresse du DEBUT de la rangee suivante de l'image en cours et
+; apparaissait un instant au bord gauche (le bord elargi du CPC+ ne la cache
+; pas entierement quand le decalage fin est grand ; sur CPC, rien ne la cache).
+;
 ; La memoire ecran devient "circulaire" (chaque bloc de 2 Ko boucle sur
 ; lui-meme) : pour dessiner a l'ecran pendant un defilement, utiliser scr_xy
 ; (adresse d'un octet) et non line_addr directement.
 ;
 ; Requis : lib/common/tiles.asm (tiles_use deja appele), line_addr,
 ;          variable scroll_vars (16 octets). Tuiles de 8 pixels de large
-;          en mode 1 (1 caractere) ou 8/16 pixels en mode 0 (2/4 caracteres).
+;          en mode 1 (1 caractere) ou 8/16 pixels en mode 0 (2/4 caracteres),
+;          de 8 ou 16 lignes de haut.
 ; Coordonnees : camera et sprites en pixels "mode 2" (16 par caractere).
 ;=============================================================================
 scr_off   equ scroll_vars               ; debut d'ecran (caracteres, 0-1023)
@@ -29,6 +37,8 @@ scr_shift equ scroll_vars+10            ; decalage fin (CPC+ : 0-15 pixels mode 
 scr_cw    equ scroll_vars+11            ; caracteres par tuile
 scr_max   equ scroll_vars+12            ; dernier caractere de depart possible
 scr_tmp   equ scroll_vars+14
+scr_pend  equ scroll_vars+15            ; colonne en attente : 0 aucune, 1 a droite, 2 a gauche
+                                        ;   (scr_tmp+1 : scroll_column le preserve)
 
 SCR_COLS  equ 40                        ; largeur de l'ecran en caracteres
 
@@ -75,10 +85,13 @@ sci_c:   push bc
         ld a,b
         cp SCR_COLS
         jr nz,sci_c
+        xor a                           ; rien en attente
+        ld (scr_pend),a
         jp scroll_apply
 
 ; scroll_to : HL = position de la camera (pixels mode 2) -> avance d'une colonne
-;   au plus par appel (appeler a chaque image)
+;   au plus par appel (appeler a chaque image). La nouvelle colonne est
+;   dessinee par le scroll_apply suivant.
 scroll_to:
         bit 7,h                         ; bornes : 0 .. scr_max x 16
         jr z,sct_p
@@ -133,31 +146,47 @@ scroll_right:
         or a
         sbc hl,de
         ret nc
-        ld hl,(scr_char)                ; colonne qui apparait : caractere + 40
-        ld de,SCR_COLS
-        add hl,de
-        ld a,SCR_COLS                   ; position ecran 40 (juste a droite)
-        call scroll_column
+        call scroll_flush               ; (une colonne deja en attente : dessinee maintenant)
         ld hl,(scr_char)
         inc hl
         ld (scr_char),hl
         ld hl,(scr_off)
         inc hl
-        jr scroll_set
+        call scroll_set
+        ld a,1                          ; a dessiner par scroll_apply : position 39
+        ld (scr_pend),a
+        ret
 ; scroll_left : un caractere vers la gauche
 scroll_left:
         ld hl,(scr_char)
         ld a,h
         or l
         ret z
+        call scroll_flush
+        ld hl,(scr_char)
         dec hl
         ld (scr_char),hl
         ld hl,(scr_off)
         dec hl
         call scroll_set
+        ld a,2                          ; a dessiner par scroll_apply : position 0
+        ld (scr_pend),a
+        ret
+
+; scroll_flush : dessine la colonne en attente (avec le debut d'ecran courant)
+scroll_flush:
+        ld a,(scr_pend)
+        or a
+        ret z
         ld hl,(scr_char)
-        xor a                           ; nouvelle colonne en position 0
-        jp scroll_column
+        dec a
+        ld a,0
+        ld (scr_pend),a                 ; (LD ne change pas les indicateurs)
+        jr nz,scroll_column             ; 2 : a gauche, caractere scr_char en position 0
+        ld de,SCR_COLS-1                ; 1 : a droite, caractere scr_char + 39
+        add hl,de
+        ld a,SCR_COLS-1
+        jr scroll_column
 scroll_set:
         ld a,h
         and 3
@@ -167,8 +196,9 @@ scroll_set:
         ld (scr_off2),hl
         ret
 
-; scroll_apply : envoie le debut d'ecran au CRTC (et le decalage fin sur CPC+).
-;   A appeler juste apres wait_frame.
+; scroll_apply : envoie le debut d'ecran au CRTC (et le decalage fin sur CPC+),
+;   puis dessine la colonne en attente. A appeler juste apres wait_frame (et,
+;   sur CPC, apres avoir efface les sprites logiciels).
 scroll_apply:
         ld hl,(scr_off)
         ld bc,CRTC_SEL+12
@@ -187,59 +217,97 @@ scroll_apply:
         or #80                          ; bord gauche elargi : cache la colonne en cours
         ld (ASIC_SSCR),a
         endif
-        ret
+        jp scroll_flush                 ; R12/R13 ne comptent qu'a l'image suivante :
+                                        ;   on dessine pendant le bord bas
 
 ; scroll_column : HL = caractere de la carte, A = position a l'ecran (0-40)
+;   (scr_pend, IX et IY sont preserves)
 scroll_column:
-        add a,a
+        ld e,a
+        ld a,(scr_pend)
+        push af
+        push ix
+        push iy
+        ld a,e
+        call scc_go
+        pop iy
+        pop ix
+        pop af
+        ld (scr_pend),a
+        ret
+scc_go: add a,a
         ld (scr_tmp),a                  ; colonne ecran en octets
         ld a,(scr_cw)                   ; tuile = HL / cw, octet dans la tuile = reste x 2
-        ld c,a
-        ld b,0
-        ld de,0
-scc_d:   or a
-        sbc hl,bc
-        jr c,scc_dd
-        inc de
-        jr scc_d
-scc_dd:  add hl,bc
-        ld a,l
+        ld b,a                          ;   (cw = 1, 2 ou 4 : un masque et des decalages)
+        dec a
+        and l
         add a,a
         ld (scr_tmp+1),a                ; octet dans la tuile
+scc_d:  srl b
+        jr z,scc_dd
+        srl h
+        rr l
+        jr scc_d
+scc_dd: ex de,hl                        ; DE = numero de la case dans la rangee
         ld hl,(scr_map)
         add hl,de                       ; HL = case de la rangee 0
         ld c,0                          ; C = ligne ecran
+        ld a,(hl)                       ; IXL = derniere tuile calculee (IY = ses
+        inc a                           ;   graphismes) : ici, une autre que la 1re
+        ld ixl,a
         ld a,(scr_rows)
-        ld b,a
-scc_r:   push bc                         ; B = rangees restantes, C = ligne
+scc_r:  push af                         ; rangees de tuiles restantes
         push hl                         ; case de la carte
         ld a,(hl)
-        call sc_gfx                     ; HL = graphismes de la tuile (+ octet)
-        ld a,(tl_h)
-scc_l:   push af
-        push hl
-        ld a,(scr_tmp)
-        ld b,a
-        call scr_xy                     ; HL = ecran (colonne B, ligne C)
-        ex de,hl
+        cp ixl                          ; meme tuile que la rangee precedente (ciel,
+        jr nz,scc_g                     ;   sol...) : pas de multiplication
+        push iy
         pop hl
-        ld a,(hl)                       ; 2 octets = un caractere (jamais coupe)
-        ld (de),a
+        jr scc_h
+scc_g:  ld ixl,a
+        call sc_gfx                     ; HL = graphismes de la tuile (+ octet)
+        push hl
+        pop iy
+scc_h:
+        ld a,(tl_h)                     ; rangees de caracteres (8 lignes) par tuile
+        rrca
+        rrca
+        rrca
+        and 31
+scc_c:  push af
+        push hl                         ; adresse ecran de la ligne C (une fois par
+        ld a,(scr_tmp)                  ;   rangee : le debut d'ecran fait tourner
+        ld b,a                          ;   les blocs de 2 Ko)
+        call scr_xy
+        ex de,hl                        ; DE = ecran
+        pop hl                          ; HL = graphismes
+        ld a,(tl_w)
+        dec a
+        ld b,a                          ; B = largeur de la tuile - 1
+        repeat 8                        ; 8 lignes deroulees (22 NOP chacune)
+        ld a,(hl)                       ; 2 octets = un caractere (jamais coupe :
+        ld (de),a                       ;   adresse paire, INC E suffit)
         inc hl
-        inc de
+        inc e
         ld a,(hl)
         ld (de),a
-        dec hl
-        ld a,(tl_w)                     ; ligne suivante de la tuile
-        add a,l
+        dec e
+        ld a,l                          ; ligne suivante de la tuile
+        add a,b
         ld l,a
         adc a,h
         sub l
         ld h,a
-        inc c
+        ld a,d                          ; ligne suivante de l'ecran : + &800
+        add a,8
+        ld d,a
+        rend
+        ld a,c
+        add a,8
+        ld c,a
         pop af
         dec a
-        jr nz,scc_l
+        jp nz,scc_c
         pop hl                          ; rangee suivante de la carte
         ld a,(scr_mapw)
         add a,l
@@ -247,11 +315,9 @@ scc_l:   push af
         adc a,h
         sub l
         ld h,a
-        pop bc
-        ld a,(tl_h)
-        add a,c
-        ld c,a
-        djnz scc_r
+        pop af
+        dec a
+        jp nz,scc_r
         ret
 
 ; sc_gfx : A = tuile -> HL = tl_gfx + tuile x taille + octet de la colonne

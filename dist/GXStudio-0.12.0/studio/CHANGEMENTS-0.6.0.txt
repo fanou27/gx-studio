@@ -1,0 +1,75 @@
+GX Studio 0.6.0 - ce qui a change et pourquoi
+(c) 2026 ALONSO Stephane [Fanou]
+==================================================================
+
+POURQUOI
+  Creer un jeu complet demandait de tout ecrire : moteur, chargement des
+  niveaux, placement des ennemis (souvent en tables tapees a la main). La
+  0.6 separe trois couches :
+    1. l'API : lib/gdk/gdk.h, des appels prets a l'emploi ;
+    2. les modeles : un jeu de depart par genre, ecrit avec l'API ;
+    3. l'editeur de scene : on pose objets et zones sur la carte.
+  Celui qui cree le jeu travaille surtout dans l'editeur ; il n'ecrit du
+  code que pour aller au-dela de ce que propose le modele. Une possibilite
+  nouvelle devient un appel de l'API, utilisable ensuite par tous les jeux.
+
+CE QUI EST NOUVEAU
+  1. Modeles de jeux (templates/games/) : Nouveau projet > Modele, ou
+     ./gxstudio.sh new DOSSIER "Nom" GX4000 64 0 C <modele>
+       shmup_h   shoot'em up horizontal (defilement horizontal)
+       shmup_v   shoot'em up vertical (camera qui monte, scroll8)
+       platform  plateforme (gravite, sauts, piques, ennemis, pieces)
+       board     ecran fixe / plateau (cases, gemmes, caisses, gardes, porte)
+       adventure aventure point & click (zones de marche, objets, sorties)
+     CPC+ / GX4000 (sprites materiels), C, mode 0. Graphismes, decors,
+     niveaux et musiques originaux (tools/mkgames.py les reconstruit).
+  2. API gdk (templates/lib/gdk, copiee dans lib/gdk des projets crees
+     depuis un modele) : scenes, acteurs (12 sprites), camera et defilement
+     (gdk_hscroll / gdk_scroll8 / gdk_noscroll), collisions avec le decor,
+     panneau en sprites materiels (13-15, dessines dans la memoire des
+     sprites de l'ASIC : fixe pendant le defilement, sans ecran partage),
+     boite de texte, objets reveilles pres de l'ecran (grands niveaux).
+  3. Scenes (assets/scenes/*.scn) et catalogue (assets/scenes/objets.txt) :
+     le catalogue decrit les types d'objets et de zones, avec au plus 4
+     proprietes (nombre, liste de choix a:b:c, "texte", @scene). Le studio
+     compile chaque scene en SCN_NOM (page de donnees) et donne au C les
+     constantes K_NOM, Z_NOM, P_NOM_PROP, NOM_PROP_CHOIX, SCENE_...
+     Shoot'em up : objets tries par position (la position = le moment ou
+     l'ennemi arrive).
+  4. Editeur de scene (double-clic sur un .scn ; Projet > Nouvelle scene) :
+     carte, palette (sprites des objets, couleurs des zones), poser par
+     clic / glisser, tracer les zones, deplacer, agrandir, proprietes par
+     listes de choix, aimantation (libre / 4 pixels / cases), cadre d'un
+     ecran, annuler, dupliquer, bouton Tester (F5).
+  5. build/c/rt.asm, lib.asm, src.asm : les modules C regroupes (routines de
+     SDCC, bibliotheques, jeu), pour les inclure sans connaitre la liste.
+     Les modeles mettent rt + lib en page 0 et src + data en page 2.
+
+FICHIERS MODIFIES OU AJOUTES
+  src/main/java/fr/gxstudio/model/GameScene.java        nouveau (.scn)
+  src/main/java/fr/gxstudio/model/SceneCatalog.java     nouveau (objets.txt)
+  src/main/java/fr/gxstudio/ui/SceneEditor.java         nouveau (editeur)
+  src/main/java/fr/gxstudio/gen/AssetCompiler.java      scenes() : donnees, constantes
+  src/main/java/fr/gxstudio/build/ProjectFactory.java   GAMES, createGame, copie de lib/gdk
+  src/main/java/fr/gxstudio/build/CCompiler.java        lib/gdk compile, -I lib/gdk,
+                                                        build/c/rt.asm, lib.asm, src.asm
+  src/main/java/fr/gxstudio/Cli.java                    new ... C MODELE
+  src/main/java/fr/gxstudio/ui/StudioApp.java           dossier Scenes, Nouvelle scene,
+                                                        choix du modele, version
+  templates/lib/gdk/                                    nouveau : gdk.h, gdk.c, gdk_core.asm,
+                                                        gdk_hscroll.asm, gdk_scroll8.asm,
+                                                        gdk_noscroll.asm
+  templates/games/                                      nouveau : common + 5 modeles
+  tools/mkgames.py                                      nouveau : ressources des modeles
+  doc/content.py, doc/content_en.py                     chapitre 9, Java (chap. 7), limites
+  LISEZMOI.txt, INSTALLATION.txt, pom.xml               version, ce resume
+
+COMPATIBILITE
+  Les projets existants ne changent pas : ils n'ont pas de lib/gdk (rien
+  de plus n'est compile) ni de scenes. Un projet peut adopter les scenes
+  sans les modeles : Projet > Nouvelle scene cree un catalogue de depart.
+
+LIMITES
+  Modeles pour CPC+ / GX4000 seulement ; 12 acteurs a la fois ; 4
+  proprietes par type ; le C du jeu tient dans la page 2 (environ 7 Ko
+  libres avec les ressources des modeles).

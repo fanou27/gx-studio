@@ -1,0 +1,24 @@
+GX Studio 0.8.7 - reperage des projets CPC+ a l'ancienne bibliotheque son
+=========================================================================
+
+Suite de la 0.8.6 : tous les projets CPC+ / GX4000 crees avant la 0.8.6 ont
+l'ancien lib/plus/dma.asm (chaque projet garde sa copie de la bibliotheque).
+Sont exposes les jeux qui jouent des sons sur PLUSIEURS canaux DMA (musique
++ bruitages, ou bruitages sur des canaux differents) : un son termine peut
+etre relance quand un son demarre sur un autre canal, et le jeu peut se
+figer. Un jeu qui n'utilise qu'un canal n'est pas touche. Le risque est le
+meme sur la vraie console : les cartouches .cpr deja produites doivent etre
+recompilees.
+
+NOUVEAU
+  - A l'ouverture d'un projet CPC+ dont lib/plus/dma.asm est l'ancien
+    (reconnu a l'ancien dma_play), une fenetre l'explique et propose
+    « Corriger dma.asm » : seul ce fichier est remplace par celui du studio,
+    le reste de lib/ (eventuellement modifie) n'est pas touche ; puis F7.
+  - Tant que ce n'est pas fait, chaque compilation (studio ou ligne de
+    commande « build ») l'ecrit dans la console et dans l'onglet Problemes,
+    sur lib/plus/dma.asm.
+  Documentation de GX Studio (FR, EN) : paragraphe sur ces projets.
+
+Rappel 0.8.6 : correction de lib/plus/dma.asm (DCSR relu dans l'ASIC,
+interruptions DMA effacees) et rapport de plantage copiable.

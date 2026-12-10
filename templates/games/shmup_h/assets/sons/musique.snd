@@ -1,0 +1,17 @@
+; Cap sur les etoiles (composition originale pour GX Studio)
+canal 0
+vitesse 36
+duree 36
+boucle
+volume A 11
+relache A 5
+volume B 9
+relache B 2
+A: E4 - G4 - A4 - - - B4 - A4 - G4 - E4 -
+A: D4 - E4 - G4 - - - A4 - G4 - E4 - D4 -
+A: E4 - G4 - A4 - - - B4 - D5 - B4 - A4 -
+A: G4 - E4 - D4 - E4 - - - - - - - - -
+B: E2 E3 E2 E3 E2 E3 E2 E3 C2 C3 C2 C3 C2 C3 C2 C3
+B: D2 D3 D2 D3 D2 D3 D2 D3 B1 B2 B1 B2 B1 B2 B1 B2
+B: E2 E3 E2 E3 E2 E3 E2 E3 C2 C3 C2 C3 C2 C3 C2 C3
+B: D2 D3 D2 D3 B1 B2 B1 B2 E2 - E2 - E2 - - -

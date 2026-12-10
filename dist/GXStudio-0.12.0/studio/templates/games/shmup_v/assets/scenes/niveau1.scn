@@ -1,0 +1,26 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type shmup_v
+carte niveau1
+objet joueur 288 760
+objet drone 100 700 vie=1 points=10 trajet=tir
+objet drone 300 700 vie=1 points=10 trajet=tir
+objet drone 500 700 vie=1 points=10 trajet=tir
+objet drone 200 620 vie=1 points=10 trajet=zigzag
+objet drone 400 600 vie=1 points=10 trajet=zigzag
+objet drone 120 520 vie=1 points=10 trajet=plonge
+objet drone 480 520 vie=1 points=10 trajet=plonge
+objet drone 300 460 vie=1 points=10 trajet=tir
+objet drone 150 400 vie=1 points=10 trajet=zigzag
+objet drone 450 380 vie=1 points=10 trajet=zigzag
+objet drone 300 300 vie=1 points=10 trajet=plonge
+objet drone 100 260 vie=1 points=10 trajet=tir
+objet drone 500 260 vie=1 points=10 trajet=tir
+objet drone 300 180 vie=1 points=10 trajet=zigzag
+objet drone 200 140 vie=1 points=10 trajet=plonge
+objet drone 400 140 vie=1 points=10 trajet=plonge
+objet tourelle 40 540 vie=3 points=30 cadence=50
+objet tourelle 480 420 vie=3 points=30 cadence=50
+objet tourelle 280 136 vie=3 points=30 cadence=40
+objet bonus 300 640 genre=double
+objet bonus 300 330 genre=vie
+objet boss 288 24 vie=40 points=500

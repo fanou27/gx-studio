@@ -1,0 +1,8 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; touche du clavier de la bombe
+canal 1
+vitesse 0
+TONE C 70
+VOL C 11
+PAUSE 900
+VOL C 0

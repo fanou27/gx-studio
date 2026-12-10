@@ -1,0 +1,166 @@
+GX Studio 0.6.1 - ce qui a change et pourquoi
+(c) 2026 ALONSO Stephane [Fanou]
+==================================================================
+
+EN BREF
+  1. Analyse des plantages : quand un jeu lance par F5 plante, GX Studio
+     l'arrete au moment exact de la faute et explique la cause, la ligne
+     du programme en cause et le chemin qui y a mene (onglet Plantage).
+     Un jeu fige s'analyse a la demande (Ctrl+F7).
+  2. Documentation : la mention d'un projet tiers comme source d'inspiration
+     est retiree (chapitre 9 et CHANGEMENTS-0.6.0.txt).
+  Documentation : chapitre 4.3 (FR et EN).
+
+POURQUOI
+  Jusqu'ici, un jeu qui plantait se voyait seulement a l'ecran : image
+  figee, ecran de garbage, redemarrage. Il fallait deviner, poser des
+  points d'arret au hasard et refaire le chemin a la main. Or la plupart
+  des plantages Z80 ont la meme poignee de causes (pile desequilibree,
+  pointeur non initialise, mauvaise page de cartouche, recursion, DI
+  oublie) et laissent des traces que l'emulateur peut voir : il suffit de
+  regarder au bon moment, avant que le processeur n'ait tout efface en
+  executant n'importe quoi.
+
+CE QUI EST DETECTE (automatiquement, avant chaque instruction)
+  crash:pc     le processeur va executer une adresse hors du code du
+               programme (variables, ecran, memoire vide), ou du code
+               d'une page de cartouche qui n'est pas branchee en &C000
+  crash:sp     la pile sort de sa zone (VPTR..STACK_TOP) interruptions
+               permises (sous DI, les routines rapides deplacent SP)
+  crash:halt   HALT avec les interruptions coupees (machine figee)
+  crash:reset  saut en &0000 (pointeur de fonction nul, RST 0, pile vide)
+  L'instruction fautive ne s'execute pas : registres, pile et memoire sont
+  ceux du moment de la faute. Sur CPC, les appels au firmware et au BASIC
+  (ROM ouvertes, &0000-&003F, &B900-&BFFF) ne sont pas des plantages.
+  Option : Debogage > Detecter les plantages automatiquement (cochee).
+
+LE RAPPORT (onglet Plantage ; double-clic : ouvre la ligne ; clic droit :
+copier)
+  - la cause probable en une phrase, et son explication ;
+  - l'adresse fautive (variable nommee, ecran, page, memoire vide) et la
+    derniere instruction du programme avant la sortie (RET, JP (HL),
+    CALL, ou fin de routine sans RET), desassemblee ;
+  - la ligne de VOTRE code (src/) a regarder, meme si la faute est dans
+    lib/ ou dans la bibliotheque du C ;
+  - la pile d'appels (adresses de retour verifiees : precedees d'un CALL
+    ou d'un RST), appels identiques regroupes (x8 = recursion) ;
+  - les 14 dernieres lignes executees, les 10 derniers sauts ;
+  - registres, pile autour de SP, page de cartouche branchee ;
+  - des pistes "A verifier" propres a la cause trouvee.
+
+JEU FIGE (Ctrl+F7 ou bouton "Analyser le plantage" de l'onglet Debogage)
+  Si le jeu tourne, le studio l'observe 1 seconde (profil : adresses
+  executees), le met en pause puis classe la situation : boucle sans fin
+  interruptions coupees, boucle sur quelques lignes de src/ (listees),
+  attente dans la bibliotheque, programme pas encore demarre (CPC : RUN"
+  pas tape, erreur du BASIC), ou pas de plantage.
+
+COMMENT (fichiers)
+  caprice32/gxstudio-caprice32.patch   correctif 0.6.1 de Caprice32 :
+    src/z80.cpp      historique des 4096 dernieres adresses executees et
+                     des 512 derniers sauts ; gardes verifiees avant
+                     chaque instruction (gx_guard_check) ; le plantage
+                     sort de la boucle comme un point d'arret
+    src/gxdebug.cpp  commandes hist, jumps, dis, rom, guard (code, rom,
+                     sp, halt, reset, arm, off, state) ; evenement
+                     "STOP crash:<cause> PC=xxxx"
+  caprice32/LISEZMOI.txt               points 13 a 15, mise a jour
+  src/.../build/Builder.java           adresses des lignes par page ;
+                     codeRanges() : zones de code (une par page, page
+                     exigee en &C000 sur cartouche) ; les lignes VAR ne
+                     sont plus prises pour du code
+  src/.../build/CrashAnalyzer.java     nouveau : gardes a envoyer au
+                     lancement, diagnostic, rapport
+  src/.../build/DebugClient.java       ask() / askMemory() : commandes
+                     avec attente de la reponse (analyse hors du fil
+                     JavaFX)
+  src/.../ui/DebugPanel.java           bouton Analyser le plantage,
+                     analyse automatique sur "crash:", observation de 1 s,
+                     gardes rearmees par F8
+  src/.../ui/StudioApp.java            onglet Plantage, menu Ctrl+F7,
+                     option de detection (memorisee), envoi des gardes
+  src/main/resources/.../studio.css    styles du rapport
+  doc/content.py, doc/content_en.py    chapitre 4.3, touches (4.1),
+                     classes Java (7), limites (8) ; mention d'un projet tiers retiree
+  CHANGEMENTS-0.6.0.txt                mention d'un projet tiers retiree
+  LISEZMOI.txt, INSTALLATION.txt, pom.xml, A propos   version 0.6.1
+
+COMMENT C'EST VERIFIE
+  - 7 programmes avec un bogue chacun (pointeur vers la RAM, pointeur nul,
+    recursion, routine d'une autre page, HALT sous DI, attente sous DI,
+    saut dans l'ecran sur CPC) : chaque cause est trouvee et la bonne
+    ligne de main.c est montree.
+  - 14 programmes sains (tous les exemples, CPC et CPC+/GX4000, asm et C,
+    et les 5 modeles de jeux), joues 15 secondes a la manette : aucune
+    fausse alerte.
+
+COMPATIBILITE
+  Les projets ne changent pas. Il faut recompiler Caprice32 avec le
+  nouveau correctif (./construire-outils.sh -d, ou construire-outils.bat ;
+  a la main : caprice32/LISEZMOI.txt). Avec un Caprice32 plus ancien, le
+  studio marche comme avant ; la console signale que la detection est
+  indisponible et Ctrl+F7 donne une analyse partielle (registres, pile).
+  Un projet qui revient volontairement en &0000 (JP 0 pour revenir au
+  titre) declenche crash:reset : utiliser un JP vers l'etiquette de
+  depart, ou decocher la detection.
+
+LIMITES
+  Une faute qui reste dans le code (variable ecrasee, RET au milieu d'une
+  autre routine du programme) n'est vue que lorsqu'elle fait sortir le
+  processeur du code ou figer le jeu.
+
+
+==================================================================
+AJOUT DU 8 NOVEMBRE 2026 : PACK D'INSTALLATION SANS LES SOURCES
+==================================================================
+QUOI
+  pack/fabriquer-pack.sh (Linux) et pack/fabriquer-pack.bat (+ .ps1,
+  Windows) fabriquent dist/GXStudio-<version>-installateur.zip :
+  installer.sh, installer.bat, LISEZMOI.txt, la notice
+  Installation_rapide_GXStudio.pdf et studio/ (out/gxstudio.jar compile,
+  libs, templates, exemples, doc/*.pdf, correctif de Caprice32,
+  construire-outils, gxstudio.sh/.bat...). Pas de src/, tools/, pom.xml,
+  build.*, ni des generateurs de la documentation : un .java ou un .py
+  dans le pack le fait refuser. Option --sans-compilation : garde le jar.
+  Les installateurs :
+    - Java 17+ ; sinon Temurin 21 dans <dossier>/java (4 essais, puis
+      depot GitHub d'Adoptium si son serveur repond 502/503/504) ;
+    - copie dans ~/gxstudio (Windows : %USERPROFILE%\GXStudio, ou
+      C:\GXStudio si le nom du compte contient un espace) ; une mise a jour
+      garde outils/, java/, javafx/ et les exemples modifies ;
+    - JavaFX 21.0.5 (SDK de Gluon, sinon Maven Central) dans javafx/ ;
+    - rasm + Caprice32 par construire-outils, seulement s'ils manquent ou
+      si le correctif de Caprice32 a change ;
+    - lanceur lancer-gxstudio.sh/.bat, raccourci (menu Linux, Bureau
+      Windows), lancement ;
+    - options --oui, --dossier, --sans-outils, --sans-lancement,
+      --desinstaller.
+POURQUOI
+  Installer GX Studio chez les eleves ou en salle de TP sans donner les
+  sources ni demander a chacun d'installer JavaFX 21 a la main (le piege
+  des versions 24 et plus). Caprice32 est compile sur chaque machine : le
+  pack ne distribue que le correctif, pas de programme de Caprice32.
+FICHIERS
+  pack/ (nouveau) ; construire-outils.bat : variables GX_OUI (installe
+  MSYS2 sans question) et GX_SANS_PAUSE (pas de pause finale), posees par
+  installer.bat ; seul, il marche comme avant. Documentation : 1.4 (FR et
+  EN), INSTALLATION.txt (section 0), LISEZMOI.txt.
+
+
+==================================================================
+CORRECTIF DU 8 NOVEMBRE 2026 : LANCEMENT DES PROJETS CPC SOUS WINDOWS
+==================================================================
+QUOI
+  Sous Windows, F5 sur un projet CPC (disquette) affichait dans Caprice32
+  « runEX01 C:\Users\...  Syntax error » au lieu de lancer le jeu.
+POURQUOI
+  Le studio donne a Caprice32 la commande a taper : -a run"EX01. Sous
+  Windows, Java transmet tel quel un argument sans espace ; le " du milieu
+  ouvrait alors, pour le decoupage de la ligne de commande de Caprice32,
+  une zone entre guillemets qui avalait l'argument suivant (le chemin du
+  .dsk). Le guillemet est maintenant ecrit \" sous Windows (rendu " par
+  le decoupage). Linux n'etait pas touche ; les cibles CPC+ et GX4000
+  (cartouche, pas de commande tapee) non plus.
+FICHIERS
+  src/main/java/fr/gxstudio/build/Emulator.java : methode argWindows,
+  appelee pour l'argument de -a. out/gxstudio.jar recompile.

@@ -25,6 +25,8 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
         void watchesChanged();
         /** Message dans la console (le panneau la montre). */
         void log(String s);
+        /** Rapport d'analyse d'un plantage (onglet Plantage). */
+        void crashReport(fr.gxstudio.build.CrashAnalyzer.Report r);
     }
 
     private static final String[] REGS = {"PC", "SP", "AF", "BC", "DE", "HL", "IX", "IY", "AF'", "BC'", "DE'", "HL'", "I", "R", "IM", "IFF1"};
@@ -38,7 +40,8 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
     private final Label state = new Label("Pas de session : F5 lance le programme avec le débogueur");
     private final Button bCont = new Button("▶ Continuer"), bPause = new Button("⏸ Pause"),
             bStep = new Button("↓ Pas à pas"), bOver = new Button("↷ Pas principal"), bOut = new Button("↑ Sortir"),
-            bProf = new Button("⏱ Profil 5 s");
+            bProf = new Button("⏱ Profil 5 s"), bCrash = new Button("🩺 Analyser le plantage");
+    private boolean cartridge, analyzeOnStop, lastWasCrash;
     private final Map<String, Label> regLabels = new LinkedHashMap<>();
     private final Label flags = new Label();
     private final ListView<String> stack = new ListView<>();
@@ -58,14 +61,17 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
         bOver.setTooltip(new Tooltip("F10 : une instruction ; un CALL, RST, LDIR, DJNZ est exécuté en entier"));
         bOut.setTooltip(new Tooltip("Maj+F11 : continue jusqu'au RET de la routine en cours"));
         bProf.setTooltip(new Tooltip("Mesure pendant 5 secondes ou le programme passe son temps (résultat dans la console)"));
-        for (Button b : List.of(bCont, bPause, bStep, bOver, bOut, bProf)) b.setMinWidth(Region.USE_PREF_SIZE);
+        bCrash.setTooltip(new Tooltip("Ctrl+F7 : arrête le programme s'il tourne et explique pourquoi il plante ou reste figé "
+                + "(sortie du code, pile, mauvaise page, boucle sans fin...). Lancé tout seul quand un plantage est détecté."));
+        bCrash.setOnAction(e -> analyzeCrash());
+        for (Button b : List.of(bCont, bPause, bStep, bOver, bOut, bProf, bCrash)) b.setMinWidth(Region.USE_PREF_SIZE);
         bProf.setOnAction(e -> profile(5));
         bCont.setOnAction(e -> cont());
         bPause.setOnAction(e -> pause());
         bStep.setOnAction(e -> step());
         bOver.setOnAction(e -> stepOver());
         bOut.setOnAction(e -> stepOut());
-        HBox buttons = new HBox(6, bCont, bPause, bStep, bOver, bOut, new Separator(javafx.geometry.Orientation.VERTICAL), bProf);
+        HBox buttons = new HBox(6, bCont, bPause, bStep, bOver, bOut, new Separator(javafx.geometry.Orientation.VERTICAL), bProf, bCrash);
         buttons.setAlignment(Pos.CENTER_LEFT);
         VBox bar = new VBox(4, buttons, state);
         bar.setPadding(new Insets(2, 2, 6, 2));
@@ -146,9 +152,11 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
     }
 
     // ------------------------------------------------------------------ session
-    public void attach(DebugClient c, Builder b) {
+    public void attach(DebugClient c, Builder b, boolean cartridge) {
         client = c;
         map = b;
+        this.cartridge = cartridge;
+        analyzeOnStop = lastWasCrash = false;
         stopped = false;
         last = prev = null;
         state.setText("Programme en cours d'exécution");
@@ -162,7 +170,72 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
     public boolean isStopped() { return connected() && stopped; }
     public DebugClient client() { return client; }
 
-    public void cont() { if (connected() && stopped) { host.showPc(null, -1); client.cont(); } }
+    public void cont() {
+        if (!connected() || !stopped) return;
+        host.showPc(null, -1);
+        if (lastWasCrash) { client.command("guard arm", r -> { }); lastWasCrash = false; }   // les gardes se desarment au plantage
+        client.cont();
+    }
+
+    /** Analyse du plantage : arrete le programme s'il tourne, puis rapport (onglet Plantage). */
+    public void analyzeCrash() {
+        if (!connected() || map == null) { host.log("== Analyse du plantage : lancer d'abord le jeu avec F5 (débogueur relié)"); return; }
+        if (!stopped) {                                    // jeu qui tourne (fige ?) : observation de 1 s puis pause
+            host.log("== Analyse : observation du programme pendant 1 seconde…");
+            bCrash.setDisable(true);
+            client.command("prof clear", r -> { });         // le profil sert de releve : adresses executees pendant 1 s
+            client.command("prof on", r -> { });
+            javafx.animation.PauseTransition t = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(1));
+            t.setOnFinished(e -> {
+                if (!connected()) return;
+                observed = true;
+                analyzeOnStop = true;
+                if (!stopped) client.pause(); else { analyzeOnStop = false; runAnalysis(lastReason, last); }
+            });
+            t.play();
+            return;
+        }
+        runAnalysis(lastReason == null ? "pause" : lastReason, last);
+    }
+
+    private boolean observed;                          // couverture prise avant la pause
+
+    private String lastReason;
+
+    private void runAnalysis(String reason, DebugClient.Regs regs) {
+        if (regs == null || !connected()) return;
+        bCrash.setDisable(true);
+        DebugClient cl = client;
+        Builder b = map;
+        boolean obs = observed;
+        observed = false;
+        Thread t = new Thread(() -> {
+            fr.gxstudio.build.CrashAnalyzer.Report r;
+            java.nio.file.Path cov = null;
+            try {
+                if (obs) {
+                    cov = java.nio.file.Files.createTempFile("gxobs", ".bin");
+                    cl.ask("prof off");
+                    if (!"OK".equals(cl.ask("prof save " + cov.toAbsolutePath())) || java.nio.file.Files.size(cov) < 4 * 65536) cov = null;
+                    cl.ask("prof clear");
+                }
+                r = new fr.gxstudio.build.CrashAnalyzer(cl, b, cartridge).run(reason, regs, cov);
+            }
+            catch (Exception ex) {
+                r = new fr.gxstudio.build.CrashAnalyzer.Report();
+                r.title = "Analyse impossible : " + ex;
+                r.items.add(new fr.gxstudio.build.CrashAnalyzer.Item("== " + r.title));
+            }
+            if (cov != null) try { java.nio.file.Files.deleteIfExists(cov); } catch (Exception ignored) { }
+            fr.gxstudio.build.CrashAnalyzer.Report fr_ = r;
+            Platform.runLater(() -> {
+                bCrash.setDisable(false);
+                host.crashReport(fr_);
+            });
+        }, "analyse-plantage");
+        t.setDaemon(true);
+        t.start();
+    }
     public void pause() { if (connected() && !stopped) client.pause(); }
     public void step() { if (connected() && stopped) { cStepBegin(false); client.step(); } }
     public void stepOver() { if (connected() && stopped) { cStepBegin(true); client.stepOver(); } }
@@ -242,13 +315,25 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
                 case "step" -> "Pas à pas";
                 case "pause" -> "Pause";
                 case "watch" -> "Surveillance mémoire";
+                case "crash:pc" -> "PLANTAGE : sortie du programme";
+                case "crash:sp" -> "PLANTAGE : pile hors de sa zone";
+                case "crash:halt" -> "PLANTAGE : HALT interruptions coupées";
+                case "crash:reset" -> "PLANTAGE : retour en &0000";
                 default -> reason;
             };
-            state.setText("Arrêté (" + why + ") en " + where);
+            lastReason = reason;
+            boolean crash = reason.startsWith("crash:");
+            lastWasCrash = crash;
+            state.setText("Arrêté (" + why + ") en " + where + (crash ? " — analyse en cours…" : ""));
             host.showPc(l, pc);
-            host.debugStatus("Débogage : arrêté en " + where);
+            host.debugStatus((crash ? "PLANTAGE détecté en " : "Débogage : arrêté en ") + where);
             update();
             refreshAll();
+            if (crash || analyzeOnStop) {
+                analyzeOnStop = false;
+                if (crash) host.log("== PLANTAGE détecté (" + why + ") en " + where + " : analyse dans l'onglet Plantage");
+                runAnalysis(reason, regs);
+            }
         });
     }
 
@@ -264,7 +349,7 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
         Platform.runLater(() -> {
             client = null;
             stopped = false;
-            state.setText("Session terminée (Caprice32 fermé)");
+            state.setText("Session terminée (émulateur fermé)");
             host.showPc(null, -1);
             host.debugEnded();
             update();
@@ -278,6 +363,9 @@ public class DebugPanel extends BorderPane implements DebugClient.Listener {
         bOver.setDisable(!c || !stopped);
         bOut.setDisable(!c || !stopped);
         bPause.setDisable(!c || stopped);
+        bCrash.setDisable(!c);
+        state.getStyleClass().remove("debug-state-crash");
+        if (c && stopped && lastWasCrash) state.getStyleClass().add("debug-state-crash");
         state.getStyleClass().removeAll("debug-state-run", "debug-state-stop");
         if (c) state.getStyleClass().add(stopped ? "debug-state-stop" : "debug-state-run");
         if (last != null) {

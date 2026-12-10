@@ -1,0 +1,28 @@
+; (c) 2026 ALONSO Stephane [Fanou]
+; minuit : la bombe explose (bruit grave qui s'eteint lentement, 3 s)
+canal 1
+vitesse 0
+LOAD 7 24
+TONE C 0
+NOISE 31
+VOL C 15
+PAUSE 4095
+PAUSE 4095
+VOL C 14
+PAUSE 4095
+VOL C 13
+PAUSE 4095
+VOL C 12
+PAUSE 4095
+VOL C 10
+PAUSE 4095
+VOL C 9
+PAUSE 4095
+VOL C 7
+PAUSE 4095
+VOL C 5
+PAUSE 4095
+VOL C 3
+PAUSE 4095
+VOL C 0
+LOAD 7 56

@@ -47,12 +47,19 @@ public class StudioApp extends Application {
     private final ComboBox<Integer> ramBox = new ComboBox<>();
     private final ComboBox<Integer> modeBox = new ComboBox<>(FXCollections.observableArrayList(0, 1, 2));
     private final Emulator emulator = new Emulator();
+    /** emulateur integre (Java) : projets CPC sur disquette */
+    private fr.gxstudio.emu.EmuWindow emuWindow;
+    private boolean integratedLaunch;            // la connexion du debogueur vient de l'emulateur integre
     private final Map<String, Set<Integer>> breakpoints = new TreeMap<>();
     private boolean updatingUi;
     private BorderPane root;
     // ---- debogage dans le studio (Caprice32 corrige : serveur de debogage)
     private DebugPanel debugPanel;
-    private Tab debugTab;
+    private Tab debugTab, crashTab;
+    private AssistantPane assistant;            // assistant IA (0.10.0)
+    private Tab assistantTab;
+    private final ListView<fr.gxstudio.build.CrashAnalyzer.Item> crashList = new ListView<>();
+    private final CheckMenuItem crashGuard = new CheckMenuItem("Détecter les plantages automatiquement");
     private Builder lastBuild;
     private final Set<Integer> liveBps = new HashSet<>();
     private AsmEditor pcEditor;
@@ -84,6 +91,7 @@ public class StudioApp extends Application {
             @Override public void debugEnded() { liveBps.clear(); }
             @Override public void watchesChanged() { saveWatches(); }
             @Override public void log(String s) { StudioApp.this.log(s); }
+            @Override public void crashReport(fr.gxstudio.build.CrashAnalyzer.Report r) { showCrashReport(r); }
         });
         debugTab = new Tab("Débogage", debugPanel);
         debugTab.setClosable(false);
@@ -91,7 +99,61 @@ public class StudioApp extends Application {
         profText.getStyleClass().add("console");
         profTab = new Tab("Profil", profText);
         profTab.setClosable(false);
-        bottom.getTabs().addAll(tc, tp, searchTab, debugTab, profTab);
+        crashList.getStyleClass().add("crash-report");
+        crashList.getItems().add(new fr.gxstudio.build.CrashAnalyzer.Item(
+                "Aucune analyse. Quand un jeu lancé par F5 plante (sortie du programme, pile hors de sa zone, HALT interruptions coupées,"));
+        crashList.getItems().add(new fr.gxstudio.build.CrashAnalyzer.Item(
+                "retour en &0000), il s'arrête et l'analyse s'affiche ici. Jeu figé : Débogage > Analyser le plantage (Ctrl+F7)."));
+        crashList.setCellFactory(lv -> new ListCell<>() {
+            {
+                setWrapText(true);                                    // les explications tiennent dans la largeur
+                prefWidthProperty().bind(lv.widthProperty().subtract(24));
+                setMaxWidth(Control.USE_PREF_SIZE);
+            }
+            @Override protected void updateItem(fr.gxstudio.build.CrashAnalyzer.Item it, boolean empty) {
+                super.updateItem(it, empty);
+                getStyleClass().removeAll("crash-h", "crash-title", "crash-src", "crash-tip");
+                if (empty || it == null) { setText(null); setTooltip(null); return; }
+                setText(it.text());
+                if (it.style() != null) getStyleClass().add(it.text().startsWith("== ") ? "crash-title" : "crash-" + it.style());
+                setTooltip(it.src() == null ? null : new Tooltip("Double-clic : ouvrir " + it.src().file() + " ligne " + it.src().line()));
+            }
+        });
+        crashList.setOnMouseClicked(e -> {
+            fr.gxstudio.build.CrashAnalyzer.Item it = crashList.getSelectionModel().getSelectedItem();
+            if (e.getClickCount() == 2 && it != null && it.src() != null && project != null)
+                openFile(project.dir.resolve(it.src().file()), it.src().line());
+        });
+        // copier : la selection (Ctrl+C, plusieurs lignes avec Maj / Ctrl ou Ctrl+A) ou tout le rapport
+        crashList.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        MenuItem copySel = new MenuItem("Copier la sélection");
+        copySel.setAccelerator(new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.C, javafx.scene.input.KeyCombination.SHORTCUT_DOWN));
+        copySel.setOnAction(e -> copyCrash(true));
+        MenuItem copyAll = new MenuItem("Copier tout le rapport");
+        copyAll.setOnAction(e -> copyCrash(false));
+        MenuItem selAll = new MenuItem("Tout sélectionner");
+        selAll.setAccelerator(new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.A, javafx.scene.input.KeyCombination.SHORTCUT_DOWN));
+        selAll.setOnAction(e -> crashList.getSelectionModel().selectAll());
+        crashList.setContextMenu(new ContextMenu(copySel, copyAll, selAll));
+        crashList.setOnKeyPressed(e -> {
+            if (e.isShortcutDown() && e.getCode() == javafx.scene.input.KeyCode.C) { copyCrash(true); e.consume(); }
+        });
+        Button copyBtn = new Button("Copier le rapport");
+        copyBtn.setFocusTraversable(false);
+        copyBtn.setOnAction(e -> copyCrash(false));
+        Label copyHint = new Label("ou sélectionner des lignes (Maj/Ctrl + clic, Ctrl+A) puis Ctrl+C ; clic droit pour le menu");
+        copyHint.setStyle("-fx-opacity: 0.7;");
+        HBox crashBar = new HBox(8, copyBtn, copyHint);
+        crashBar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        crashBar.setPadding(new javafx.geometry.Insets(2, 4, 2, 4));
+        VBox crashBox = new VBox(crashBar, crashList);
+        VBox.setVgrow(crashList, Priority.ALWAYS);
+        crashTab = new Tab("Plantage", crashBox);
+        crashTab.setClosable(false);
+        assistant = new AssistantPane(assistantHost());
+        assistantTab = new Tab("Assistant IA", assistant);
+        assistantTab.setClosable(false);
+        bottom.getTabs().addAll(tc, tp, searchTab, debugTab, profTab, crashTab, assistantTab);
         hits.getStyleClass().add("search-hit");
         hits.setCellFactory(lv -> new ListCell<>() {
             @Override protected void updateItem(Hit h, boolean empty) {
@@ -122,12 +184,13 @@ public class StudioApp extends Application {
         SplitPane.setResizableWithParent(tree, false);
 
         root = new BorderPane(main, new VBox(menuBar(), toolBar()), null, statusBar(), null);
-        Scene scene = new Scene(root, 1280, 820);
+        Scene scene = new Scene(root, Integer.getInteger("gx.largeur", 1280), Integer.getInteger("gx.hauteur", 820));
         scene.getStylesheets().add(StudioApp.class.getResource("/fr/gxstudio/studio.css").toExternalForm());
         st.setScene(scene);
         st.setTitle("GX Studio");
-        st.setOnCloseRequest(e -> { if (!confirmDiscard()) e.consume(); else emulator.stop(); });
+        st.setOnCloseRequest(e -> { if (!confirmDiscard()) e.consume(); else { assistant.stop(); stopEmulator(); } });
         st.show();
+        st.focusedProperty().addListener((o, was, now) -> { if (now && project != null) Platform.runLater(this::syncFromDisk); });
 
         List<String> args = getParameters().getRaw();
         if (args.size() >= 3 && args.get(0).equals("--snapshot")) { snapshotMode(Paths.get(args.get(1)), Paths.get(args.get(2)), args.subList(3, args.size())); return; }
@@ -146,7 +209,7 @@ public class StudioApp extends Application {
                 item("Enregistrer", "Shortcut+S", this::saveCurrent),
                 item("Tout enregistrer", "Shortcut+Shift+S", this::saveAll),
                 new SeparatorMenuItem(),
-                item("Quitter", "Shortcut+Q", () -> { if (confirmDiscard()) { emulator.stop(); Platform.exit(); } }));
+                item("Quitter", "Shortcut+Q", () -> { if (confirmDiscard()) { stopEmulator(); Platform.exit(); } }));
         Menu proj = new Menu("Projet");
         proj.getItems().addAll(
                 item("Nouveau fichier source…", null, this::newSource),
@@ -157,19 +220,30 @@ public class StudioApp extends Application {
                 item("Nouveau jeu de tuiles…", null, this::newTileset),
                 item("Nouvelle carte…", null, this::newMap),
                 item("Nouvelle animation…", null, this::newAnimation),
+                item("Nouvelle scène (niveau)…", null, this::newScene),
                 item("Nouvelle table de rasters…", null, this::newRaster),
+                new SeparatorMenuItem(),
+                item("Éditeur d'énigmes (jeu d'enquête)", "Shortcut+E", this::ouvrirEnigmes),
                 new SeparatorMenuItem(),
                 item("Propriétés du projet…", null, this::projectProperties),
                 item("Mettre à jour la bibliothèque (lib/)", null, this::updateLib),
+                item("Banques de la cartouche (CPCteleraNext)…", null, this::cartBanks),
                 item("Ouvrir le dossier build/ (fichiers générés)", null, () -> openFile(project.build().resolve("gen.asm"), 0)));
         Menu build = new Menu("Construire");
         build.getItems().addAll(
                 item("Compiler", "F7", () -> build(false)),
-                item("Compiler et lancer dans Caprice32", "F5", () -> build(true)),
+                item("Compiler et lancer", "F5", () -> build(true)),
                 item("Arrêter l'émulateur", "Shift+F5", this::stopEmulator),
+                item("Émulateur seul (sans projet)…", "Shortcut+F5", this::openFreeEmulator),
+                new SeparatorMenuItem(),
+                item("Envoyer vers la PicoGX (carte SD en USB)", "Shortcut+Shift+F5", this::sendToPicoGX),
+                item("PicoGX : revenir au menu (retirer AutoFlash)", null, this::picoGXMenu),
                 new SeparatorMenuItem(),
                 item("Point d'arrêt sur la ligne", "F9", () -> { if (current() instanceof AsmEditor a) a.toggleBreakpointAtCaret(); }),
                 item("Supprimer tous les points d'arrêt", null, this::clearBreakpoints));
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userNodeForPackage(StudioApp.class);
+        crashGuard.setSelected(prefs.getBoolean("crashGuard", true));
+        crashGuard.setOnAction(e -> prefs.putBoolean("crashGuard", crashGuard.isSelected()));
         Menu debug = new Menu("Débogage");
         debug.getItems().addAll(
                 item("Lancer avec le débogueur", null, () -> build(true)),
@@ -179,14 +253,31 @@ public class StudioApp extends Application {
                 item("Pas principal (passe les CALL)", "F10", () -> debugPanel.stepOver()),
                 item("Sortir de la routine", "Shift+F11", () -> debugPanel.stepOut()),
                 item("Mesurer les performances (profil 5 s)", "Ctrl+F6", () -> debugPanel.profile(5)),
+                item("Analyser le plantage (ou le jeu figé)", "Ctrl+F7", () -> debugPanel.analyzeCrash()),
+                crashGuard,
                 new SeparatorMenuItem(),
                 item("Point d'arrêt sur la ligne", null, () -> { if (current() instanceof AsmEditor a) a.toggleBreakpointAtCaret(); }),
                 item("Ajouter la variable sous le curseur", "Shortcut+Shift+W", this::watchWordAtCaret),
                 item("Afficher l'onglet Débogage", null, () -> bottom.getSelectionModel().select(debugTab)));
         Menu tools = new Menu("Outils");
-        tools.getItems().addAll(item("Réglages (rasm, Caprice32)…", null, this::settingsDialog));
+        tools.getItems().addAll(item("Émulateur seul (sans projet)…", null, this::openFreeEmulator),
+                item("Assistant IA", "Shortcut+Shift+A", this::showAssistant),
+                new SeparatorMenuItem(),
+                item("Réglages (rasm, SDCC, CPCteleraNext, émulateur)…", null, this::settingsDialog),
+                item("Réglages de l'assistant IA…", null, this::aiSettingsDialog));
         Menu help = new Menu("Aide");
-        help.getItems().addAll(item("Routines de la bibliothèque…", "F1", this::libraryHelp), item("À propos", null, this::about));
+        help.getItems().addAll(item("Routines de la bibliothèque…", "F1", this::libraryHelp),
+                item("Documentation de GX Studio (PDF)", null, () -> openDoc("GX_Studio_documentation.pdf")),
+                item("Manuel de l'émulateur intégré (PDF)", null, () -> openDoc(fr.gxstudio.emu.EmuWindow.MANUAL)),
+                item("Manuel de l'émulateur intégré (PDF, English)", null, () -> openDoc("Emulateur_integre_GXStudio_en.pdf")),
+                item("Manuel : fonctionnement interne de l'émulateur (PDF)", null, () -> openDoc("Emulateur_fonctionnement_interne.pdf")),
+                item("Fiche : plan mémoire et périphériques des CPC (PDF)", null, () -> openDoc("Fiche_plan_memoire_CPC.pdf")),
+                item("Installation rapide (PDF)", null, () -> openDoc("Installation_rapide_GXStudio.pdf")),
+                item("Fiche : assistant IA (PDF)", null, () -> openDoc("Assistant_IA_GXStudio.pdf")),
+                item("Tutoriel : mon premier jeu de plateau avec l'assistant IA (PDF)", null, () -> openDoc("Tutoriel_plateau_assistant_IA.pdf")),
+                item("Manuel de référence de CPCteleraNext (navigateur)", null, this::cpctDoc),
+                new SeparatorMenuItem(),
+                item("À propos", null, this::about));
         Menu edit = new Menu("Édition");
         edit.getItems().addAll(
                 item("Rechercher…", "Shortcut+F", () -> { if (current() instanceof AsmEditor a) a.showFind(false); }),
@@ -207,7 +298,10 @@ public class StudioApp extends Application {
         MenuItem m = new MenuItem(text);
         if (key != null) m.setAccelerator(KeyCombination.keyCombination(key));
         boolean free = text.startsWith("Nouveau projet") || text.startsWith("Ouvrir un projet") || text.equals("Quitter")
-                || text.startsWith("Réglages") || text.startsWith("À propos");
+                || text.startsWith("Réglages") || text.startsWith("À propos") || text.startsWith("Émulateur seul")
+                || text.startsWith("Documentation") || text.startsWith("Manuel") || text.startsWith("Installation rapide")
+                || text.startsWith("Fiche") || text.startsWith("Assistant IA") || text.startsWith("Tutoriel")
+                || text.startsWith("Manuel de référence");
         m.setOnAction(e -> { if (free || project != null) r.run(); else alert("Ouvrez ou créez d'abord un projet."); });
         return m;
     }
@@ -276,7 +370,7 @@ public class StudioApp extends Application {
         d.setTitle("Nouveau projet");
         d.initOwner(stage);
         TextField name = new TextField("MonJeu");
-        TextField dir = new TextField(Paths.get(System.getProperty("user.home"), "gxstudio").toString());
+        TextField dir = new TextField(Settings.defaultProjectsDir().toString());
         Button browse = new Button("…");
         browse.setOnAction(e -> {
             DirectoryChooser dc = new DirectoryChooser();
@@ -300,12 +394,58 @@ public class StudioApp extends Application {
         });
         tg.selectToggle(tg.getToggles().get(2));
         ToggleGroup lg = new ToggleGroup();
-        RadioButton lAsm = new RadioButton("Assembleur Z80"), lC = new RadioButton("C (SDCC) + assembleur");
-        lAsm.setToggleGroup(lg); lC.setToggleGroup(lg); lAsm.setSelected(true);
+        RadioButton lAsm = new RadioButton("Assembleur Z80"), lC = new RadioButton("C (SDCC) + assembleur"),
+                lCpct = new RadioButton("C avec CPCteleraNext");
+        lAsm.setToggleGroup(lg); lC.setToggleGroup(lg); lCpct.setToggleGroup(lg); lAsm.setSelected(true);
+        lCpct.setTooltip(new Tooltip("Moteur CPCteleraNext (Arnaud Bouche, d'après CPCtelera) : SDCC 4.6, sa bibliothèque,\n"
+                + "son Makefile ; cartouche .cpr (CPC+ / GX4000) ou disquette .dsk (CPC)"));
         if (snapNewName != null) {                                                         // captures (documentation)
             if (snapNewName.endsWith("#0")) { snapNewName = snapNewName.substring(0, snapNewName.length() - 2); mode.setValue(0); }
             name.setText(snapNewName); lC.setSelected(true); snapNewName = null;
         }   // captures (documentation)
+        ComboBox<String> model = new ComboBox<>();
+        model.getItems().add("Projet de départ (un vaisseau, un ennemi)");
+        for (String[] gm : ProjectFactory.GAMES) model.getItems().add("Modèle de jeu : " + gm[1]);
+        model.getSelectionModel().select(0);
+        if (snapGame >= 0) { model.getSelectionModel().select(snapGame + 1); snapGame = -1; }   // captures (documentation)
+        Label modelNote = new Label();
+        modelNote.setWrapText(true);
+        modelNote.setMaxWidth(520);
+        model.setOnAction(e -> {
+            int i = model.getSelectionModel().getSelectedIndex();
+            boolean game = i > 0;
+            if (game) {
+                lC.setSelected(true);
+                if (!((Target) tg.getSelectedToggle().getUserData()).plus) tg.selectToggle(tg.getToggles().get(2));
+                mode.setValue(0);
+            }
+            lAsm.setDisable(game);
+            mode.setDisable(game);
+            for (Toggle tt : tg.getToggles()) ((RadioButton) tt).setDisable(game && !((Target) tt.getUserData()).plus);
+            boolean enq = game && ProjectFactory.GAMES.get(i - 1)[2].equals("aventure");
+            modelNote.setText(!game ? "" : enq
+                    ? "Jeu d'enquête sans programmation : les salles sont des images (assets/salles), le plan un fichier "
+                    + "texte, l'enquête se fait dans l'éditeur d'énigmes (assets/enigmes/enquete.txt). Le moteur (lib/aventure) "
+                    + "est fourni par le studio. Exemple jouable de 3 salles. CPC+ / GX4000, mode 0, 64 Ko."
+                    : "Jeu de départ en C avec l'API des modèles (lib/gdk) et un niveau à modifier dans "
+                    + "l'éditeur de scène (Scènes > " + (i == 4 ? "plateau1" : i == 5 ? "salle1" : "niveau1") + ".scn). CPC+ / GX4000, mode 0.");
+        });
+        if (model.getSelectionModel().getSelectedIndex() > 0) model.getOnAction().handle(null);   // (captures : la note du modele choisi)
+        Path cpctFound = settings.cpctPath();
+        lg.selectedToggleProperty().addListener((o, a, b) -> {
+            boolean cp = b == lCpct;
+            if (cp) model.getSelectionModel().select(0);
+            model.setDisable(cp);
+            mode.setDisable(cp || model.getSelectionModel().getSelectedIndex() > 0);
+            if (!cp) { model.getOnAction().handle(null); return; }
+            for (Toggle tt : tg.getToggles()) ((RadioButton) tt).setDisable(false);
+            modelNote.setText(cpctFound == null
+                    ? "CPCteleraNext introuvable : indiquez son dossier dans Outils > Réglages (ou la variable CPCT_PATH) avant de créer le projet."
+                    : "Projet créé par cpct_mkproject de CPCteleraNext (" + cpctFound + ") : CPC+ / GX4000 = cartouche .cpr (banques), "
+                    + "CPC = disquette .dsk. Compilation par make ; écran de présentation de GX Studio en C (src/gxstudio/)."
+                    + (Settings.isCpctBuilt(cpctFound) ? "" : "\nATTENTION : CPCteleraNext n'est pas encore compilé (lancer son setup.sh)."));
+        });
+        if (snapCpct) { snapCpct = false; name.setText("MonJeuCPCT"); lCpct.setSelected(true); }   // captures (documentation)
         Label note = new Label("CPC : disquette .dsk, sprites logiciels en mode 0, son par interruption.\n"
                 + "CPC+ / GX4000 : cartouche .cpr, sprites matériels, rasters, son DMA (GX4000 : 64 Ko, pas de clavier).");
         GridPane g = new GridPane();
@@ -315,8 +455,10 @@ public class StudioApp extends Application {
         g.addRow(2, new Label("Machine :"), tbox);
         g.addRow(3, new Label("Mémoire (Ko) :"), ram);
         g.addRow(4, new Label("Mode écran :"), mode);
-        g.addRow(5, new Label("Langage :"), new HBox(10, lAsm, lC));
-        g.add(note, 0, 6, 2, 1);
+        g.addRow(5, new Label("Langage :"), new HBox(10, lAsm, lC, lCpct));
+        g.addRow(6, new Label("Modèle :"), model);
+        g.add(modelNote, 1, 7);
+        g.add(note, 0, 8, 2, 1);
         HBox.setHgrow(dir, Priority.ALWAYS);
         dir.setPrefColumnCount(30);
         d.getDialogPane().setContent(g);
@@ -324,14 +466,75 @@ public class StudioApp extends Application {
         if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
         String n = name.getText().trim().isEmpty() ? "MonJeu" : name.getText().trim();
         Path pdir = Paths.get(dir.getText()).resolve(n.replaceAll("[^A-Za-z0-9_-]", "_"));
+        if (lCpct.isSelected()) { newCpctProject(pdir, n, (Target) tg.getSelectedToggle().getUserData(), ram.getValue()); return; }
         try {
             Target t = (Target) tg.getSelectedToggle().getUserData();
-            ProjectFactory.create(pdir, n, t, ram.getValue(), mode.getValue(), settings.templatesDir(), lC.isSelected());
+            int mi = model.getSelectionModel().getSelectedIndex();
+            String game = mi > 0 ? ProjectFactory.GAMES.get(mi - 1)[0] : null;
+            ProjectFactory.create(pdir, n, t, ram.getValue(), mode.getValue(), settings.templatesDir(), lC.isSelected(), game);
             openProject(pdir);
             log("Projet créé : " + pdir);
         } catch (Exception ex) {
             error("Création impossible", ex);
         }
+    }
+
+    /** Projet > Editeur d'enigmes (0.12.0) : assets/enigmes/enquete.txt d'un jeu d'enquete / aventure isometrique */
+    private void ouvrirEnigmes() {
+        if (project == null) return;
+        Path f = project.dir.resolve("assets/enigmes/enquete.txt");
+        if (!Files.isRegularFile(f)) {
+            alert("Ce projet n'est pas un jeu d'enquête : pas de assets/enigmes/enquete.txt.\n"
+                    + "Fichier > Nouveau projet, modèle « Enquête / aventure isométrique », crée un jeu de départ avec son moteur.");
+            return;
+        }
+        openFile(f, 0);
+    }
+
+    /** Projet CPCteleraNext (0.11.0) : cpct_mkproject tourne quelques secondes, hors de l'interface. */
+    private void newCpctProject(Path pdir, String n, Target t, int ramKb) {
+        console.clear();
+        bottom.getSelectionModel().select(0);
+        status.setText("Création du projet CPCteleraNext…");
+        log("== Nouveau projet CPCteleraNext : " + pdir);
+        Path cpct = settings.cpctPath();
+        Task<Project> task = new Task<>() {
+            @Override protected Project call() throws Exception {
+                return ProjectFactory.createCpct(pdir, n, t, ramKb, settings.templatesDir(), cpct, s -> Platform.runLater(() -> log(s)));
+            }
+        };
+        task.setOnSucceeded(e -> {
+            openProject(pdir);
+            log("Projet créé : " + pdir + "  (F5 : compiler par make et lancer)");
+        });
+        task.setOnFailed(e -> { status.setText("Création impossible"); error("Création impossible", task.getException()); });
+        Thread th = new Thread(task, "cpct_mkproject");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    /** Projet > Banques de la cartouche : editeur de cfg/cartridge.mk (projets CPCteleraNext en cartouche). */
+    private void cartBanks() {
+        if (!project.isCpct() || !Files.isRegularFile(project.dir.resolve("cfg/cartridge.mk"))) {
+            alert("Les banques se règlent dans les projets CPCteleraNext en cartouche (CPC+ / GX4000) : cfg/cartridge.mk.\n"
+                    + "Les projets GX Studio placent leurs pages eux-mêmes (bank dans main.asm).");
+            return;
+        }
+        saveAll();
+        if (CartBanksDialog.show(stage, project)) {
+            syncFromDisk();
+            log("cfg/cartridge.mk mis à jour (F7 pour recompiler)");
+        }
+    }
+
+    /** Aide > Manuel de reference de CPCteleraNext : docs/ du depot, sinon le site de CPCtelera. */
+    private void cpctDoc() {
+        Path c = settings.cpctPath();
+        String url = "https://lronaldo.github.io/cpctelera/files/readme-txt.html";
+        if (c != null) for (Path d : List.of(c.resolve("docs/index.html"), c.resolve("../docs/index.html")))
+            if (Files.isRegularFile(d)) { url = d.toAbsolutePath().normalize().toUri().toString(); break; }
+        getHostServices().showDocument(url);
+        log("Manuel de CPCteleraNext : " + url);
     }
 
     private void openProjectDialog() {
@@ -354,10 +557,13 @@ public class StudioApp extends Application {
             editors.getTabs().clear();
             refreshTree();
             updateToolbar();
-            stage.setTitle("GX Studio - " + project.name + " (" + project.target.label + ")");
+            stage.setTitle("GX Studio - " + project.name + " (" + project.target.label + (project.isCpct() ? ", CPCteleraNext" : "") + ")");
             Path main = dir.resolve(project.mainFile);
             if (Files.exists(main)) openFile(main, 0);
             status.setText("Projet " + project.name + " : " + dir);
+            if (ProjectFactory.oldDmaLib(project)) Platform.runLater(this::offerDmaFix);
+            if (project.isCpct() && settings.cpctPath() == null)
+                log("ATTENTION : projet CPCteleraNext, mais CPCteleraNext est introuvable : Outils > Réglages, champ « CPCteleraNext »");
         } catch (Exception e) {
             error("Ouverture impossible", e);
         }
@@ -376,6 +582,13 @@ public class StudioApp extends Application {
     private void changeTarget(Target t, Toggle previous) {
         if (project == null || t == project.target) return;
         boolean family = t.plus != project.target.plus;
+        if (family && project.isCpct()) {        // CPCteleraNext : cartouche et disquette sont deux modeles de cpct_mkproject
+            alert("Ce projet CPCteleraNext est une " + (project.target.plus ? "cartouche (CPC+ / GX4000)" : "disquette (CPC)")
+                    + " : son Makefile et son démarrage en dépendent.\nPour l'autre famille, créez un nouveau projet CPCteleraNext "
+                    + "et recopiez-y votre code (src/).");
+            updatingUi = true; targetGroup.selectToggle(previous); updatingUi = false;
+            return;
+        }
         if (family) {
             Alert a = new Alert(Alert.AlertType.CONFIRMATION,
                     "Passer de " + project.target.label + " à " + t.label + " change de bibliothèque :\n"
@@ -428,7 +641,144 @@ public class StudioApp extends Application {
         refreshTree();
     }
 
+    /** onglet Plantage : copie la selection (ou tout si rien n'est selectionne / all) dans le presse-papiers */
+    private void copyCrash(boolean selection) {
+        List<fr.gxstudio.build.CrashAnalyzer.Item> items = selection && !crashList.getSelectionModel().getSelectedItems().isEmpty()
+                ? List.copyOf(crashList.getSelectionModel().getSelectedItems()) : List.copyOf(crashList.getItems());
+        StringBuilder sb = new StringBuilder();
+        for (fr.gxstudio.build.CrashAnalyzer.Item it : items) sb.append(it.text()).append('\n');
+        javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+        cc.putString(sb.toString());
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+        status.setText(items.size() + " ligne(s) du rapport copiée(s) dans le presse-papiers");
+    }
+
+    // ---------------------------------------------------------------- PicoGX (0.9.0)
+    // La PicoGX de Rodrik, branchee en USB, montre sa carte microSD comme un disque. Son mode developpeur
+    // (PicoGX.cfg, [Special] AutoFlash=Dev/jeu.cpr) flashe et lance ce jeu a chaque mise sous tension.
+
+    private void sendToPicoGX() {
+        if (project == null) return;
+        if (!project.target.plus) {
+            info("PicoGX", "La PicoGX est une cartouche : elle ne sert qu'aux cibles CPC+ et GX4000 (fichier .cpr).");
+            return;
+        }
+        build(false, () -> {
+            Path card = chooseCard();
+            if (card == null) return;
+            Path cpr = project.output();
+            bottom.getSelectionModel().select(0);
+            status.setText("Envoi vers la PicoGX…");
+            Task<String> t = new Task<>() {
+                boolean ejected;
+                @Override protected String call() throws Exception {
+                    java.util.function.Consumer<String> lg = m -> Platform.runLater(() -> console.appendText(m + "\n"));
+                    String entry = fr.gxstudio.build.PicoGX.send(card, cpr, lg);
+                    ejected = fr.gxstudio.build.PicoGX.eject(card, lg);
+                    return entry + (ejected ? "" : "!");
+                }
+            };
+            t.setOnSucceeded(e -> {
+                String r = t.getValue();
+                boolean ej = !r.endsWith("!");
+                String entry = ej ? r : r.substring(0, r.length() - 1);
+                status.setText("PicoGX prête : " + entry);
+                console.appendText("== PicoGX : " + entry + (ej ? " - carte éjectée" : " - éjectez la carte avant de débrancher") + "\n");
+                info("PicoGX prête", (ej ? "La carte SD est éjectée.\n\n" : "Éjectez la carte SD depuis le gestionnaire de fichiers (le studio n'a pas pu le faire).\n\n")
+                        + "1. Débranchez le câble USB de la PicoGX.\n"
+                        + "2. Allumez la console : la PicoGX flashe " + entry + " et le lance, sans menu.\n\n"
+                        + "Le jeu sera relancé à chaque mise sous tension. Pour retrouver le menu de la PicoGX : "
+                        + "Construire > PicoGX : revenir au menu.");
+            });
+            t.setOnFailed(e -> { status.setText("Envoi vers la PicoGX impossible"); error("PicoGX", t.getException()); });
+            new Thread(t, "picogx").start();
+        });
+    }
+
+    /** retire AutoFlash : a la prochaine mise sous tension, la PicoGX rouvre son menu */
+    private void picoGXMenu() {
+        Path card = chooseCard();
+        if (card == null) return;
+        try {
+            java.util.function.Consumer<String> lg = m -> console.appendText(m + "\n");
+            fr.gxstudio.build.PicoGX.setAutoFlash(card, null, lg);
+            boolean ej = fr.gxstudio.build.PicoGX.eject(card, lg);
+            info("PicoGX", "AutoFlash est retiré : la PicoGX rouvrira son menu à la prochaine mise sous tension.\n\n"
+                    + (ej ? "La carte est éjectée, vous pouvez débrancher le câble USB." : "Éjectez la carte avant de débrancher le câble USB."));
+        } catch (Exception e) { error("PicoGX", e); }
+    }
+
+    /** carte SD de la PicoGX : celle trouvee, celle choisie la derniere fois, ou un dossier choisi a la main */
+    private boolean snapCpct;               // captures : boite Nouveau projet en CPCteleraNext
+
+    private Path chooseCard() {
+        java.util.prefs.Preferences pr = java.util.prefs.Preferences.userNodeForPackage(StudioApp.class);
+        List<Path> cards = fr.gxstudio.build.PicoGX.findCards();
+        String last = pr.get("picogxCard", null);
+        if (last != null) {
+            Path lp = Paths.get(last);
+            if (Files.isDirectory(lp) && !cards.contains(lp) && fr.gxstudio.build.PicoGX.looksLikeCard(lp)) cards.add(0, lp);
+        }
+        Path card;
+        if (cards.size() == 1) card = cards.get(0);
+        else if (cards.size() > 1) {
+            ChoiceDialog<Path> d = new ChoiceDialog<>(cards.get(0), cards);
+            d.initOwner(stage);
+            d.setTitle("PicoGX");
+            d.setHeaderText("Plusieurs cartes de PicoGX sont branchées : laquelle ?");
+            card = d.showAndWait().orElse(null);
+        } else {
+            Alert a = new Alert(Alert.AlertType.INFORMATION, "", new ButtonType("Choisir le dossier…", ButtonBar.ButtonData.OK_DONE), ButtonType.CANCEL);
+            a.initOwner(stage);
+            a.setTitle("PicoGX");
+            a.setHeaderText("Carte SD de la PicoGX introuvable");
+            a.setContentText("Branchez la PicoGX au PC avec son câble USB-C (elle peut rester dans la console éteinte) : "
+                    + "sa carte microSD apparaît comme un disque. Le studio la reconnaît au fichier PicoGX.cfg ou au dossier saves/.\n\n"
+                    + "Sinon, choisissez la racine de la carte à la main.");
+            a.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+            if (a.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.CANCEL) return null;
+            javafx.stage.DirectoryChooser dc = new javafx.stage.DirectoryChooser();
+            dc.setTitle("Racine de la carte SD de la PicoGX");
+            java.io.File f = dc.showDialog(stage);
+            card = f == null ? null : f.toPath();
+        }
+        if (card != null) pr.put("picogxCard", card.toString());
+        return card;
+    }
+
+    /** 0.8.6 : projet CPC+ avec l'ancien lib/plus/dma.asm (jeu qui peut se figer apres un son) */
+    private void offerDmaFix() {
+        ButtonType fix = new ButtonType("Corriger dma.asm", ButtonBar.ButtonData.YES);
+        ButtonType later = new ButtonType("Plus tard", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.WARNING, "", fix, later);
+        a.initOwner(stage);
+        a.setTitle("Bibliothèque son (DMA)");
+        a.setHeaderText("Ce projet utilise l'ancienne bibliothèque son lib/plus/dma.asm");
+        a.setContentText("Avant la 0.8.6, un son terminé pouvait être relancé par erreur quand un autre son démarrait : "
+                + "le canal DMA lisait alors la RAM comme des instructions et le jeu pouvait se figer "
+                + "(interruption DMA sans fin), sur la vraie console comme dans l'émulateur.\n\n"
+                + "« Corriger dma.asm » remplace seulement ce fichier par la version corrigée du studio "
+                + "(le reste de lib/ n'est pas touché). Recompilez ensuite (F7).");
+        a.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+        if (a.showAndWait().orElse(later) == fix) {
+            try {
+                ProjectFactory.fixDmaLib(project, settings.templatesDir());
+                log("lib/plus/dma.asm remplacé par la version 0.8.6 (sons DMA sans blocage). Recompiler (F7).");
+                refreshTree();
+            } catch (Exception e) { error("Bibliothèque", e); }
+        }
+    }
+
     private void updateLib() {
+        if (project.isCpct()) {
+            try {
+                ProjectFactory.updateCpctLib(project, settings.templatesDir());
+                log("Écran de présentation (src/gxstudio/) mis à jour depuis " + settings.templatesDir()
+                        + " ; la bibliothèque CPCteleraNext elle-même se met à jour dans son dépôt (git pull, setup.sh)");
+                refreshTree();
+            } catch (Exception e) { error("Bibliothèque", e); }
+            return;
+        }
         try {
             ProjectFactory.updateLib(project, settings.templatesDir());
             log("Bibliothèque mise à jour depuis " + settings.templatesDir());
@@ -440,6 +790,34 @@ public class StudioApp extends Application {
     private void refreshTree() {
         TreeItem<Path> r = new TreeItem<>(project.dir);
         r.setExpanded(true);
+        if (project.isCpct()) {                       // projet CPCteleraNext : ses dossiers a lui
+            r.getChildren().add(folder("Code (src)", project.dir.resolve("src"), ".c", ".h", ".s", ".asm"));
+            r.getChildren().add(folder("Configuration (cfg)", project.dir.resolve("cfg"), ".mk"));
+            if (Files.isDirectory(project.dir.resolve("cart"))) {
+                TreeItem<Path> cart = folder("Démarrage de la cartouche (cart)", project.dir.resolve("cart"), ".s");
+                cart.setExpanded(false);
+                r.getChildren().add(cart);
+            }
+            r.getChildren().add(folder("Ressources (resources)", project.dir.resolve("resources"), ".png", ".aks", ".tmx", ".txt"));
+            if (Files.isDirectory(project.dir.resolve("music"))) r.getChildren().add(folder("Musiques (music)", project.dir.resolve("music"), ".aks"));
+            if (Files.isDirectory(project.dir.resolve("dsk"))) r.getChildren().add(folder("Fichiers ajoutés à la disquette (dsk)", project.dir.resolve("dsk"), ""));
+            TreeItem<Path> mk = new TreeItem<>(project.dir.resolve("Makefile"));
+            r.getChildren().add(mk);
+            tree.setRoot(r);
+            return;
+        }
+        // les autres dossiers de assets/ (0.11.4) : ressources propres au jeu, converties par
+        // sa commande « avant_compilation » (ex. assets/salles : images des salles et plan)
+        try (Stream<Path> ds = Files.list(project.dir.resolve("assets"))) {
+            for (Path d : ds.filter(Files::isDirectory).sorted().toList())
+                if (!Set.of("sprites", "sons", "palettes", "images", "tuiles", "cartes", "animations", "scenes", "rasters")
+                        .contains(d.getFileName().toString()))
+                    r.getChildren().add(folder(switch (d.getFileName().toString()) {
+                        case "enigmes" -> "Énigmes (l'enquête : éditeur d'énigmes)";
+                        case "salles" -> "Salles (images et plan salles.txt)";
+                        default -> "Ressources du jeu : " + d.getFileName();
+                    }, d, ".png", ".txt"));
+        } catch (Exception ignored) { }
         r.getChildren().add(folder("Code (src)", project.dir.resolve("src"), ".asm", ".inc", ".c", ".h"));
         r.getChildren().add(folder("Sprites", project.assets("sprites"), ".spr"));
         r.getChildren().add(folder("Sons", project.assets("sons"), ".snd"));
@@ -448,6 +826,7 @@ public class StudioApp extends Application {
         r.getChildren().add(folder("Décors : tuiles", project.assets("tuiles"), ".til"));
         r.getChildren().add(folder("Décors : cartes", project.assets("cartes"), ".map"));
         r.getChildren().add(folder("Animations", project.assets("animations"), ".ani"));
+        r.getChildren().add(folder("Scènes (niveaux)", project.assets("scenes"), ".scn", ".txt"));
         r.getChildren().add(folder("Rasters" + (project.target.plus ? "" : " (CPC+/GX)"), project.assets("rasters"), ".ras"));
         TreeItem<Path> lib = folder("Bibliothèque (lib)", project.dir.resolve("lib"), ".asm", ".inc", ".c", ".h");
         lib.setExpanded(false);
@@ -463,7 +842,7 @@ public class StudioApp extends Application {
         it.setExpanded(true);
         if (Files.isDirectory(dir)) {
             try (Stream<Path> s = Files.walk(dir)) {
-                for (Path f : s.filter(Files::isRegularFile).sorted().toList())
+                for (Path f : s.filter(Files::isRegularFile).filter(f -> !dir.relativize(f).toString().replace('\\', '/').startsWith("repere/")).sorted().toList())
                     if (Arrays.stream(ext).anyMatch(x -> f.toString().toLowerCase(Locale.ROOT).endsWith(x))) it.getChildren().add(new TreeItem<>(f));
             } catch (Exception ignored) { }
         }
@@ -476,18 +855,22 @@ public class StudioApp extends Application {
             setContextMenu(null);
             setGraphic(null);
             if (empty || p == null) { setText(null); return; }
-            if (project != null && p.equals(project.dir)) setText(project.name + "  [" + project.target.label + ", " + project.ramKb + " Ko]");
+            if (project != null && p.equals(project.dir)) setText(project.name + "  [" + project.target.label + ", "
+                    + (project.isCpct() ? "CPCteleraNext" : project.ramKb + " Ko") + "]");
             else if (labels.containsKey(p)) {
                 setText(labels.get(p));
                 ContextMenu cm = new ContextMenu();
                 String l = labels.get(p);
                 if (l.startsWith("Code")) cm.getItems().add(menu("Nouveau fichier source…", StudioApp.this::newSource));
+                if (l.startsWith("Configuration") && project.isCpct() && project.target.plus)
+                    cm.getItems().add(menu("Banques de la cartouche…", StudioApp.this::cartBanks));
                 if (l.startsWith("Sprites")) cm.getItems().add(menu("Nouveau sprite…", StudioApp.this::newSprite));
                 if (l.startsWith("Sons")) cm.getItems().add(menu("Nouveau son…", StudioApp.this::newSound));
                 if (l.startsWith("Images")) cm.getItems().add(menu("Importer une image PNG…", StudioApp.this::importImage));
                 if (l.startsWith("Décors : tuiles")) cm.getItems().add(menu("Nouveau jeu de tuiles…", StudioApp.this::newTileset));
                 if (l.startsWith("Décors : cartes")) cm.getItems().add(menu("Nouvelle carte…", StudioApp.this::newMap));
                 if (l.startsWith("Animations")) cm.getItems().add(menu("Nouvelle animation…", StudioApp.this::newAnimation));
+                if (l.startsWith("Scènes")) cm.getItems().add(menu("Nouvelle scène…", StudioApp.this::newScene));
                 if (l.startsWith("Rasters")) cm.getItems().add(menu("Nouvelle table de rasters…", StudioApp.this::newRaster));
                 setContextMenu(cm.getItems().isEmpty() ? null : cm);
             } else {
@@ -521,6 +904,7 @@ public class StudioApp extends Application {
             if (t instanceof EditorTab e && e.file.toAbsolutePath().normalize().equals(f)) {
                 editors.getSelectionModel().select(t);
                 if (line > 0 && e instanceof AsmEditor a) a.gotoLine(line);
+                if (line > 0 && e instanceof EnigmesEditor en) en.allerALaLigne(line);
                 return;
             }
         try {
@@ -529,10 +913,13 @@ public class StudioApp extends Application {
             if (n.endsWith(".spr")) tab = new SpriteEditor(f, () -> project, this::sprPalette);
             else if (n.endsWith(".pal")) tab = new PaletteEditor(f, () -> project, this::palettesChanged);
             else if (n.endsWith(".snd")) tab = new MusicEditor(f);
-            else if (n.endsWith(".png")) tab = new ImageViewer(f, () -> project, this::screenPalette);
+            else if (n.equals("enquete.txt") && f.getParent() != null && f.getParent().getFileName().toString().equals("enigmes"))
+                tab = new EnigmesEditor(f, () -> project, this::sprPalette);       // editeur d'enigmes (0.12.0)
+            else if (n.endsWith(".png")) tab = new ImageEditor(f, () -> project, this::screenPalette, settings);
             else if (n.endsWith(".til")) tab = new TilesetEditor(f, () -> project, this::screenPalette, this::tilesetEdited);
             else if (n.endsWith(".map")) tab = new MapEditor(f, () -> project, this::screenPalette, this::liveTileset, this::tilesetNames, this::tilesetImported);
             else if (n.endsWith(".ani")) tab = new AnimEditor(f, () -> project, this::sprPalette, this::projectSprites);
+            else if (n.endsWith(".scn")) tab = new SceneEditor(f, () -> project, this::screenPalette, this::sprPalette, this::liveTileset, this::projectSprites, () -> build(true));
             else if (n.endsWith(".ras")) tab = new RasterEditor(f, () -> project, this::screenPalette);
             else {
                 String rel = relKey(f);
@@ -554,6 +941,7 @@ public class StudioApp extends Application {
                 }
             });
             if (line > 0 && tab instanceof AsmEditor a) Platform.runLater(() -> a.gotoLine(line));
+            if (line > 0 && tab instanceof EnigmesEditor en) Platform.runLater(() -> en.allerALaLigne(line));
         } catch (Exception e) {
             error("Ouverture de " + f.getFileName(), e);
         }
@@ -581,7 +969,35 @@ public class StudioApp extends Application {
         try { t.save(); status.setText("Enregistré : " + t.file.getFileName()); tree.refresh(); } catch (Exception e) { error("Enregistrement", e); }
     }
 
+    /**
+     * Fichiers ouverts modifies hors du studio (remplaces, edites ailleurs) : relus s'ils n'ont pas
+     * ete modifies dans l'editeur ; sinon on demande quelle version garder (0.8.8).
+     */
+    private void syncFromDisk() {
+        for (Tab t : List.copyOf(editors.getTabs())) {
+            if (!(t instanceof EditorTab e) || !e.changedOnDisk()) continue;
+            try {
+                if (!e.isDirty()) {
+                    e.reloadFromDisk();
+                    log("== " + e.file.getFileName() + " relu : il a été modifié hors du studio");
+                    continue;
+                }
+                ButtonType disk = new ButtonType("Version du disque", ButtonBar.ButtonData.YES);
+                ButtonType mine = new ButtonType("Garder l'éditeur", ButtonBar.ButtonData.NO);
+                Alert a = new Alert(Alert.AlertType.WARNING, "", disk, mine);
+                a.initOwner(stage);
+                a.setTitle("Fichier modifié hors du studio");
+                a.setHeaderText(e.file.getFileName() + " a changé sur le disque et dans l'éditeur");
+                a.setContentText("Version du disque : relit le fichier (les modifications de l'éditeur sont perdues).\n"
+                        + "Garder l'éditeur : l'enregistrement écrasera la version du disque.");
+                if (a.showAndWait().orElse(mine) == disk) { e.reloadFromDisk(); log("== " + e.file.getFileName() + " relu depuis le disque"); }
+                else e.keepEditor();
+            } catch (Exception ex) { error("Relecture de " + e.file.getFileName(), ex); }
+        }
+    }
+
     private boolean saveAll() {
+        syncFromDisk();
         for (Tab t : editors.getTabs())
             if (t instanceof EditorTab e && e.isDirty())
                 try { e.save(); } catch (Exception ex) { error("Enregistrement de " + e.file.getFileName(), ex); return false; }
@@ -638,7 +1054,22 @@ public class StudioApp extends Application {
     private void newSource() {
         String n = ask("Nouveau fichier source", "Nom du fichier (.asm, ou .c pour du C) :", "module");
         if (n == null) return;
-        boolean c = n.trim().toLowerCase(Locale.ROOT).endsWith(".c");
+        boolean c = n.trim().toLowerCase(Locale.ROOT).endsWith(".c") || project.isCpct() && !n.trim().toLowerCase(Locale.ROOT).endsWith(".s");
+        if (project.isCpct()) {                      // CPCteleraNext : .c (ou .s pour sdasz80), compiles tous par le Makefile
+            boolean asm = !c;
+            Path f = project.dir.resolve("src").resolve(fileName(n.trim().replaceAll("(?i)\\.(s|c)$", "")) + (asm ? ".s" : ".c"));
+            try {
+                if (Files.exists(f)) { alert("Ce fichier existe déjà."); return; }
+                Files.writeString(f, asm
+                        ? ";; " + f.getFileName() + " : assemble par sdasz80 avec les autres fichiers .s de src/ (syntaxe ASxxxx)\n\n.module "
+                          + f.getFileName().toString().replace(".s", "") + "\n\n"
+                        : "/* " + f.getFileName() + " : compile automatiquement avec les autres fichiers .c de src/ (make) */\n"
+                          + "#include <cpctelera.h>\n\n", StandardCharsets.ISO_8859_1);
+                refreshTree();
+                openFile(f, 0);
+            } catch (Exception e) { error("Nouveau fichier", e); }
+            return;
+        }
         String ext = c ? ".c" : ".asm";
         Path f = project.dir.resolve("src").resolve(fileName(n.trim().replaceAll("(?i)\\.(asm|c)$", "")) + ext);
         try {
@@ -727,6 +1158,26 @@ public class StudioApp extends Application {
             refreshTree();
             openFile(f, 0);
         } catch (Exception e) { error("Nouvelle carte", e); }
+    }
+
+    private void newScene() {
+        Path f = newAsset("scenes", "scn", "Nouvelle scène", "Nom (devient SCN_NOM dans le code) :", "niveau2");
+        if (f == null) return;
+        try {
+            fr.gxstudio.model.GameScene sc = new fr.gxstudio.model.GameScene();
+            List<Path> scenes = project.list("scenes", "scn");
+            if (!scenes.isEmpty()) sc.type = fr.gxstudio.model.GameScene.load(scenes.get(0)).type;   // meme genre que le projet
+            List<Path> maps = project.list("cartes", "map");
+            if (!maps.isEmpty()) sc.map = Project.baseName(maps.get(0));
+            sc.save(f);
+            Path cat = fr.gxstudio.model.SceneCatalog.file(project);
+            if (!Files.exists(cat)) Files.writeString(cat, "; GX Studio - catalogue de l'editeur de scene\n"
+                    + "; objet NOM sprite=IMAGE prop=defaut ... ; zone NOM couleur=#RGB prop=defaut ...\n"
+                    + "objet joueur sprite=" + (project.list("sprites", "spr").isEmpty() ? "" : Project.baseName(project.list("sprites", "spr").get(0))) + "   ; depart du joueur\n"
+                    + "zone declencheur couleur=#F80 action=0   ; une zone a programmer\n");
+            refreshTree();
+            openFile(f, 0);
+        } catch (Exception e) { error("Nouvelle scène", e); }
     }
 
     private void newAnimation() {
@@ -852,18 +1303,94 @@ public class StudioApp extends Application {
     private void stopEmulator() {
         if (debugPanel.client() != null) debugPanel.client().close();
         emulator.stop();
+        if (emuWindow != null) { emuWindow.close(); emuWindow = null; }
+    }
+
+    /** Emulateur integre pour ce projet ? (toutes les cibles depuis la 0.8 ; sinon Caprice32) */
+    private boolean useIntegrated() { return settings.integratedEmu; }
+
+    private void launchIntegrated(Builder b) throws Exception {
+        if (emuWindow != null) emuWindow.close();
+        integratedLaunch = true;
+        int em = Emulator.model(project);
+        fr.gxstudio.emu.Cpc.Model m = em == 3 ? fr.gxstudio.emu.Cpc.Model.CPC6128PLUS
+                : em == 1 ? fr.gxstudio.emu.Cpc.Model.CPC664 : fr.gxstudio.emu.Cpc.Model.CPC6128;
+        int ram = m == fr.gxstudio.emu.Cpc.Model.CPC664 ? 64 : Math.max(128, project.ramKb);
+        if (project.target == Target.GX4000) ram = 128;
+        log("== Émulateur intégré : " + (m == fr.gxstudio.emu.Cpc.Model.CPC6128PLUS
+                ? (project.target == Target.GX4000 ? "GX4000" : "CPC 6128+") + ", cartouche " + project.output().getFileName()
+                : (m == fr.gxstudio.emu.Cpc.Model.CPC664 ? "CPC 664, 64 Ko" : "CPC 6128, " + ram + " Ko")
+                  + ", disquette " + project.output().getFileName() + ", run\"" + project.runName()));
+        fr.gxstudio.emu.EmuWindow w = fr.gxstudio.emu.EmuWindow.launch(m, ram, project.output(), "run\"" + project.runName() + "\n",
+                "GX Studio - émulateur CPC - " + project.name, stage, s -> Platform.runLater(() -> log(s)),
+                port -> connectDebugger(port, b));
+        w.setDebug(new fr.gxstudio.emu.EmuWindow.Debug() {
+            @Override public void pause() { debugPanel.pause(); }
+            @Override public void cont() { debugPanel.cont(); }
+            @Override public void step() { debugPanel.step(); }
+            @Override public void stepOver() { debugPanel.stepOver(); }
+        });
+        w.setOnClose(() -> { if (debugPanel.client() != null) debugPanel.client().close(); if (emuWindow == w) emuWindow = null; });
+        w.setOnDetach(() -> {                       // autre programme charge par le menu de l'emulateur (F12)
+            if (debugPanel.client() != null) debugPanel.client().close();
+            showPcLine(null);
+            if (emuWindow == w) emuWindow = null;  // F5 rouvrira une fenetre pour le projet
+            log("== Émulateur : un autre programme a été chargé (F12) : le débogueur n'est plus relié au projet");
+        });
+        emuWindow = w;
+    }
+
+    private void openDoc(String file) {
+        if (!fr.gxstudio.emu.EmuWindow.openDocument(file, this::log)) alert("Document introuvable : doc/" + file);
+    }
+
+    /** Emulateur independant du projet ouvert (menu Outils, Ctrl+F5) : sa propre fenetre, menu F12 ouvert. */
+    private void openFreeEmulator() {
+        try {
+            fr.gxstudio.emu.EmuWindow.openFree(null, null, null, s -> Platform.runLater(() -> log(s)));
+        } catch (Exception e) { alert("Émulateur : " + e.getMessage()); }
     }
 
     private void connectDebugger(int port, Builder b) {
         try {
             DebugClient c = new DebugClient(port, debugPanel);
-            debugPanel.attach(c, b);
+            debugPanel.attach(c, b, project.target.plus);
+            if (crashGuard.isSelected()) {                  // detection des plantages (Caprice32 corrige 0.6.2)
+                List<String> g = fr.gxstudio.build.CrashAnalyzer.guardCommands(b, project.target.plus);
+                // correctif 0.6.2 present ? (commande histrom) ; sinon pas de garde de pile :
+                // l'ancienne garde se declenchait a tort pendant le BASIC (pile en &BFxx)
+                c.command("histrom 1", h -> {
+                    boolean v062 = h.startsWith("HISTROM");
+                    if (!g.isEmpty()) c.command(g.get(0), r -> {
+                        if (!r.startsWith("OK")) Platform.runLater(() -> log("== Détection des plantages indisponible : ce Caprice32 n'a pas le correctif "
+                                + "GX Studio 0.6.2 (caprice32/LISEZMOI.txt) ; Ctrl+F7 donne une analyse partielle"));
+                        else if (!v062) Platform.runLater(() -> log("== Caprice32 avec l'ancien correctif 0.6.1 : surveillance de la pile coupée "
+                                + "(relancer construire-outils pour le correctif 0.6.2)"));
+                    });
+                    for (int i = 1; i < g.size(); i++) {
+                        String cmd = g.get(i);
+                        if (!v062 && cmd.startsWith("guard sp ")) cmd = "guard sp 0000 FFFF";
+                        c.command(cmd, r -> { });
+                    }
+                });
+            }
             liveBps.clear();
             c.clearBreakpoints();
             for (int a : b.breakpointAddrs) { c.addBreakpoint(a); liveBps.add(a); }
             if (center.getDividerPositions()[0] > 0.62) center.setDividerPositions(0.6);   // place pour les registres
-            log("== Débogueur relié à Caprice32 (port " + port + ") : F6 pause, F8 continuer, F10/F11 pas à pas, onglet Débogage");
+            log("== Débogueur relié à " + (integratedLaunch ? "l'émulateur intégré" : "Caprice32") + " (port " + port + ") : F6 pause, F8 continuer, F10/F11 pas à pas, onglet Débogage ; fenêtre de l'émulateur : F11 plein écran, F12 menu");
         } catch (Exception e) { log("Débogueur : connexion impossible (" + e.getMessage() + ")"); }
+    }
+
+    /** Rapport d'analyse d'un plantage : onglet Plantage, resume dans la console, ligne fautive marquee. */
+    private void showCrashReport(CrashAnalyzer.Report r) {
+        crashList.getItems().setAll(r.items);
+        if (center.getDividerPositions()[0] > 0.5) center.setDividerPositions(0.45);   // place pour le rapport
+        bottom.getSelectionModel().select(crashTab);
+        log("== Analyse du plantage : " + r.title);
+        status.setText("Plantage : " + r.title);
+        if (r.where != null) showPcLine(r.where);
+        bottom.getSelectionModel().select(crashTab);
     }
 
     /** Marque la ligne ou le programme est arrete (ouvre le fichier si besoin). */
@@ -904,7 +1431,10 @@ public class StudioApp extends Application {
     }
 
     // ================================================================ compilation et lancement
-    private void build(boolean run) {
+    private void build(boolean run) { build(run, null); }
+
+    /** then : action lancee apres une compilation reussie, a la place de l'emulateur (PicoGX, 0.9.0) */
+    private void build(boolean run, Runnable then) {
         if (project == null || !saveAll()) return;
         console.clear();
         problems.getItems().clear();
@@ -922,10 +1452,14 @@ public class StudioApp extends Application {
                         + (b.breakpointAddrs.isEmpty() ? "" : " - " + b.breakpointAddrs.size() + " point(s) d'arrêt"));
                 lastBuild = b;
                 debugPanel.setMap(b);
+                if (then != null) { then.run(); return; }
                 if (run) {
                     try {
                         if (debugPanel.client() != null) debugPanel.client().close();
                         showPcLine(null);
+                        if (useIntegrated()) { emulator.stop(); launchIntegrated(b); return; }
+                        if (emuWindow != null) { emuWindow.close(); emuWindow = null; }
+                        integratedLaunch = false;
                         emulator.run(project, settings, s -> Platform.runLater(() -> console.appendText(s + "\n")),
                                 port -> Platform.runLater(() -> connectDebugger(port, b)));
                         PauseTransitionHelper.after(5000, () -> {
@@ -933,7 +1467,7 @@ public class StudioApp extends Application {
                                 console.appendText("== Débogage dans le studio indisponible : ce Caprice32 n'a pas le correctif GX Studio 0.4 "
                                         + "(caprice32/LISEZMOI.txt). Au point d'arrêt, Caprice32 ouvre ses propres outils (Maj+F2).\n");
                         });
-                    } catch (Exception ex) { error("Caprice32", ex); }
+                    } catch (Exception ex) { error("Émulateur", ex); }
                 }
             } else {
                 status.setText("Échec de la compilation : " + b.messages.stream().filter(Builder.Message::error).count() + " erreur(s)");
@@ -1064,18 +1598,27 @@ public class StudioApp extends Application {
         d.setTitle("Réglages");
         d.initOwner(stage);
         TextField rasm = new TextField(settings.rasm), cap = new TextField(settings.caprice), opt = new TextField(settings.capriceOptions),
-                tpl = new TextField(settings.templates), sdcc = new TextField(settings.sdcc);
-        for (TextField t : List.of(rasm, cap, opt, tpl, sdcc)) t.setPrefColumnCount(36);
+                tpl = new TextField(settings.templates), sdcc = new TextField(settings.sdcc), cpct = new TextField(settings.cpctelera);
+        for (TextField t : List.of(rasm, cap, opt, tpl, sdcc, cpct)) t.setPrefColumnCount(36);
         GridPane g = new GridPane();
         g.setHgap(8); g.setVgap(10); g.setPadding(new Insets(14));
         g.addRow(0, new Label("rasm :"), rasm, pick(rasm, false));
-        g.addRow(1, new Label("Caprice32 (cap32) :"), cap, pick(cap, false));
+        g.addRow(1, new Label("Caprice32 (facultatif) :"), cap, pick(cap, false));
         g.addRow(2, new Label("Options Caprice32 :"), opt);
         g.add(new Label("ex. : -O system.limit_speed=1   (-O section.option=valeur, voir cap32.cfg)"), 1, 3);
         g.addRow(4, new Label("Dossier des modèles :"), tpl, pick(tpl, true));
         g.add(new Label("vide = " + settings.templatesDir()), 1, 5);
         g.addRow(6, new Label("Compilateur C (sdcc) :"), sdcc, pick(sdcc, false));
         g.add(new Label("pour les projets en C (sudo apt install sdcc)"), 1, 7);
+        CheckBox integ = new CheckBox("Émulateur intégré (CPC, CPC+, GX4000)");
+        integ.setSelected(settings.integratedEmu);
+        g.add(integ, 1, 8);
+        g.add(new Label("décoché : Caprice32 externe ci-dessus (facultatif, pour comparer ; non installé par le pack)"), 1, 9);
+        g.addRow(10, new Label("CPCteleraNext :"), cpct, pick(cpct, true));
+        Path found = settings.cpctPath();
+        Label cpctNote = new Label(found == null ? "dossier « cpctelera » du dépôt CPCteleraNext (celui de CPCT_PATH) ; vide = CPCT_PATH ou ~/cpcteleranext"
+                : "vide = " + found + (Settings.isCpctBuilt(found) ? "" : "  (pas encore compilé : setup.sh)"));
+        g.add(cpctNote, 1, 11);
         d.getDialogPane().setContent(g);
         d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
@@ -1084,7 +1627,137 @@ public class StudioApp extends Application {
         settings.capriceOptions = opt.getText().trim();
         settings.templates = tpl.getText().trim();
         settings.sdcc = sdcc.getText().trim().isEmpty() ? "sdcc" : sdcc.getText().trim();
+        settings.integratedEmu = integ.isSelected();
+        settings.cpctelera = cpct.getText().trim();
         settings.save();
+    }
+
+    // ================================================================ assistant IA (0.10.0)
+    private void showAssistant() {
+        bottom.getSelectionModel().select(assistantTab);
+        if (center.getDividerPositions()[0] > 0.62) center.setDividerPositions(0.5);      // l'onglet du bas est petit : lui donner de la place
+        assistant.focusInput();
+    }
+
+    private static boolean isC(Path f) {
+        String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
+        return n.endsWith(".c") || n.endsWith(".h");
+    }
+
+    /** Ce que l'assistant demande au studio : editeur actif, symboles de la completion, reglages. */
+    private AssistantPane.Host assistantHost() {
+        return new AssistantPane.Host() {
+            private AsmEditor editor() { return current() instanceof AsmEditor a ? a : null; }
+            @Override public String selection() { AsmEditor a = editor(); return a == null ? null : a.area.getSelectedText(); }
+            @Override public String currentFileName() { AsmEditor a = editor(); return a == null ? null : a.file.getFileName().toString(); }
+            @Override public String currentFileText() { AsmEditor a = editor(); return a == null ? null : a.area.getText(); }
+            @Override public boolean insert(String code) {
+                AsmEditor a = editor();
+                if (a == null) return false;
+                // le code prend le retrait de la ligne ou il arrive (les modeles rendent souvent un bloc colle a gauche)
+                int start = a.area.getSelection().getStart();
+                int par = a.area.offsetToPosition(start, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward).getMajor();
+                int col = a.area.offsetToPosition(start, org.fxmisc.richtext.model.TwoDimensional.Bias.Forward).getMinor();
+                String line = a.area.getParagraph(par).getText();
+                String indent = line.substring(0, line.length() - line.stripLeading().length());
+                a.area.replaceSelection(AssistantPane.reindent(code, indent, col <= indent.length() ? col : -1));
+                a.area.requestFocus();
+                return true;
+            }
+            @Override public List<SymbolIndex.Sym> symbols() {
+                if (project == null) return List.of();
+                AsmEditor a = editor();
+                if (a != null) return SymbolIndex.forFile(a.file, a.area.getText(), isC(a.file));
+                Path main = project.dir.resolve(project.mainFile);              // pas d'editeur de code : le source principal
+                return SymbolIndex.forFile(main, String.join("\n", lines(main)), isC(main));
+            }
+            @Override public Set<String> asmLabels() {
+                if (project == null) return Set.of();
+                return SymbolIndex.asmLabels(project.dir.resolve(project.mainFile));
+            }
+            @Override public Set<String> headerWords() {
+                return project == null ? Set.of() : SymbolIndex.headerWords(project.dir.resolve(project.mainFile));
+            }
+            @Override public Map<String, String> structs() {
+                return project == null ? Map.of() : SymbolIndex.structs(project.dir.resolve(project.mainFile));
+            }
+            @Override public boolean cMode() {
+                AsmEditor a = editor();
+                if (a != null) return isC(a.file);
+                return project != null && isC(Paths.get(project.mainFile));
+            }
+            @Override public String target() { return project == null ? null : project.target.label + ", " + project.ramKb + " Ko"; }
+            @Override public Settings settings() { return settings; }
+            @Override public void openSettings() { aiSettingsDialog(); }
+            @Override public boolean confirm(String title, String text) {
+                Alert a = new Alert(Alert.AlertType.CONFIRMATION, text, ButtonType.OK, ButtonType.CANCEL);
+                a.initOwner(stage);
+                a.setTitle(title);
+                a.setHeaderText(null);
+                a.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+                return a.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+            }
+        };
+    }
+
+    /** Fournisseur de l'assistant : Ollama (local), Claude (cle d'API) ou API compatible OpenAI. */
+    private void aiSettingsDialog() {
+        Dialog<ButtonType> d = new Dialog<>();
+        d.setTitle("Réglages de l'assistant IA");
+        d.initOwner(stage);
+        ToggleGroup tg = new ToggleGroup();
+        RadioButton rOllama = new RadioButton("Ollama : modèle local, sur cette machine ou une autre du réseau");
+        RadioButton rClaude = new RadioButton("Claude : API d'Anthropic (service en ligne, clé d'API)");
+        RadioButton rOpen = new RadioButton("API compatible OpenAI : OpenAI, Mistral, LM Studio, llama.cpp…");
+        for (RadioButton r : List.of(rOllama, rClaude, rOpen)) { r.setToggleGroup(tg); r.setStyle("-fx-font-weight: bold;"); }
+        tg.selectToggle(settings.aiProvider.equals("claude") ? rClaude : settings.aiProvider.equals("openai") ? rOpen : rOllama);
+
+        TextField ollamaUrl = new TextField(settings.ollamaUrl), ctx = new TextField(String.valueOf(settings.ollamaContext)),
+                openUrl = new TextField(settings.openaiUrl);
+        PasswordField claudeKey = new PasswordField(), openKey = new PasswordField();
+        claudeKey.setText(settings.claudeKey);
+        openKey.setText(settings.openaiKey);
+        boolean envClaude = System.getenv("ANTHROPIC_API_KEY") != null, envOpen = System.getenv("OPENAI_API_KEY") != null;
+        claudeKey.setPromptText(envClaude ? "vide : variable ANTHROPIC_API_KEY (trouvée)" : "sk-ant-…");
+        openKey.setPromptText(envOpen ? "vide : variable OPENAI_API_KEY (trouvée)" : "vide pour un serveur local sans clé");
+        for (TextField t : List.of(ollamaUrl, openUrl, claudeKey, openKey)) t.setPrefColumnCount(34);
+        ctx.setPrefColumnCount(7);
+
+        GridPane g = new GridPane();
+        g.setHgap(8); g.setVgap(8); g.setPadding(new Insets(14));
+        int r = 0;
+        g.add(rOllama, 0, r++, 2, 1);
+        g.addRow(r++, new Label("    Adresse :"), ollamaUrl);
+        g.addRow(r++, new Label("    Contexte (tokens) :"), new HBox(8, ctx, new Label("8192 convient à une carte de 12 Go avec un modèle 14B")));
+        g.add(new Separator(), 0, r++, 2, 1);
+        g.add(rClaude, 0, r++, 2, 1);
+        g.addRow(r++, new Label("    Clé d'API :"), claudeKey);
+        g.add(new Label("La clé se crée dans la Claude Console. L'identifiant et le mot de passe du site claude.ai\n"
+                + "ne servent pas ici, et l'usage de l'API est facturé à part de l'abonnement claude.ai."), 1, r++);
+        g.add(new Separator(), 0, r++, 2, 1);
+        g.add(rOpen, 0, r++, 2, 1);
+        g.addRow(r++, new Label("    Adresse de l'API :"), openUrl);
+        g.add(new Label("ex. : https://api.openai.com/v1   https://api.mistral.ai/v1   http://localhost:1234/v1"), 1, r++);
+        g.addRow(r++, new Label("    Clé d'API :"), openKey);
+        g.add(new Separator(), 0, r++, 2, 1);
+        Label note = new Label("Les clés sont rangées dans " + Settings.KEYS + ", lisible par vous seul.\n"
+                + "Avec un service en ligne, la question et le code joint quittent la machine : le studio le rappelle au premier envoi.\n"
+                + "Le modèle se choisit ensuite dans l'onglet Assistant IA, parmi ceux que le service propose.");
+        note.setStyle("-fx-text-fill: #555555;");
+        g.add(note, 0, r, 2, 1);
+        d.getDialogPane().setContent(g);
+        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+
+        settings.aiProvider = tg.getSelectedToggle() == rClaude ? "claude" : tg.getSelectedToggle() == rOpen ? "openai" : "ollama";
+        settings.ollamaUrl = ollamaUrl.getText().trim().isEmpty() ? "http://localhost:11434" : ollamaUrl.getText().trim();
+        try { settings.ollamaContext = Math.max(1024, Integer.parseInt(ctx.getText().trim())); } catch (NumberFormatException e) { /* garde l'ancienne valeur */ }
+        settings.openaiUrl = openUrl.getText().trim();
+        settings.claudeKey = claudeKey.getText().trim();
+        settings.openaiKey = openKey.getText().trim();
+        settings.save();
+        assistant.newConversation();          // autre fournisseur : on repart d'une conversation vide
+        assistant.reconnect();
     }
 
     private Button pick(TextField t, boolean dir) {
@@ -1124,7 +1797,7 @@ public class StudioApp extends Application {
         Alert aboutAlert = new Alert(Alert.AlertType.INFORMATION);
         aboutAlert.initOwner(stage);
         aboutAlert.setTitle("À propos de GX Studio");
-        aboutAlert.setHeaderText("GX Studio 0.5.2 - Environnement de Développement CPC / CPC+ / GX4000");
+        aboutAlert.setHeaderText("GX Studio 0.12.0 - Environnement de Développement CPC / CPC+ / GX4000");
         ImageView logoView = new ImageView();
         try {
             logoView.setImage(new Image(getClass().getResourceAsStream("/fr/gxstudio/logo.jpeg")));
@@ -1140,7 +1813,9 @@ public class StudioApp extends Application {
                 "Enseignant & Développeur Passionné d'Architecture 8-bits.\n"
                 + "Outil de cross-développement ASM / C optimisé pour Amstrad.\n\n"
                 + "Assembleur : rasm (Édouard Bergé) - Compilateur C : SDCC\n"
-                + "Émulateur : Caprice32 - Interface : JavaFX, RichTextFX");
+                + "Moteur C : CPCteleraNext (Arnaud Bouche, d'après CPCtelera de F. Gallego)\n"
+                + "Émulateur : Caprice32 - Interface : JavaFX, RichTextFX\n"
+                + "Assistant IA : Ollama, Claude ou API compatible OpenAI, au choix");
         descriptionText.setStyle("-fx-text-alignment: center;");
         VBox contentBox = new VBox(15);
         contentBox.setAlignment(Pos.CENTER);
@@ -1158,6 +1833,15 @@ public class StudioApp extends Application {
         a.showAndWait();
     }
 
+    private void info(String title, String text) {
+        Alert a = new Alert(Alert.AlertType.INFORMATION, text);
+        a.initOwner(stage);
+        a.setTitle(title);
+        a.setHeaderText(null);
+        a.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+        a.showAndWait();
+    }
+
     private void error(String what, Throwable e) {
         log("ERREUR " + what + " : " + e);
         Alert a = new Alert(Alert.AlertType.ERROR, what + " :\n" + e.getMessage());
@@ -1170,9 +1854,13 @@ public class StudioApp extends Application {
      * Mode capture (tests, documentation) : ouvre le projet puis execute une liste d'actions :
      * "fichier[:ligne]" (relatif au projet) ouvre un fichier, "@bp:N" pose un point d'arret ligne N,
      * "@build" compile, "@shot:nom" enregistre une capture, "@new:nom" capture la boite "Nouveau projet",
-     * "@props:nom" la boite des proprietes, "@bottom:N" choisit l'onglet du bas.
+     * "@props:nom" la boite des proprietes, "@bottom:N" choisit l'onglet du bas,
+     * "@ai:question" ouvre l'assistant IA et envoie la question, "@aifix" demande la correction,
+     * "@select:debut:fin" selectionne des lignes,
+     * "@aiset:nom" capture ses reglages.
      */
     private String snapNewName;
+    private int snapGame = -1;                  // captures : modele de jeu choisi dans Nouveau projet
 
     private void snapshotMode(Path project, Path outDir, List<String> actions) {
         openProject(project);
@@ -1194,6 +1882,7 @@ public class StudioApp extends Application {
                     case "step" -> debugPanel.step();
                     case "over" -> debugPanel.stepOver();
                     case "out" -> debugPanel.stepOut();
+                    case "analyze" -> debugPanel.analyzeCrash();
                     default -> { }
                 }
             });
@@ -1215,6 +1904,30 @@ public class StudioApp extends Application {
                 }
             });
             else if (act.equals("@save")) steps.add(this::saveAll);
+            else if (act.startsWith("@glisser:") || act.startsWith("@cliquer:")) steps.add(() -> {   // @glisser:x0:y0:x1:y1[:fin] @cliquer:x:y (editeur d'enigmes)
+                String[] q = act.split(":");
+                if (current() instanceof EnigmesEditor en) {
+                    if (q[0].equals("@cliquer")) en.cliquer(Integer.parseInt(q[1]), Integer.parseInt(q[2]));
+                    else en.glisser(Integer.parseInt(q[1]), Integer.parseInt(q[2]), Integer.parseInt(q[3]), Integer.parseInt(q[4]), q.length > 5);
+                }
+            });
+            else if (act.startsWith("@menu:")) steps.add(() -> {           // @menu:bouton:article : article d'un bouton-menu de l'onglet (captures)
+                String[] q = act.split(":", 3);
+                Tab t = editors.getSelectionModel().getSelectedItem();
+                if (t != null && t.getContent() != null)
+                    for (javafx.scene.Node n : t.getContent().lookupAll(".menu-button"))
+                        if (n instanceof MenuButton mb && q[1].equals(mb.getText()))
+                            for (MenuItem mi : mb.getItems()) if (q[2].equals(mi.getText())) mi.fire();
+            });
+            else if (act.startsWith("@fire:")) steps.add(() -> {           // @fire:texte : clic sur un bouton de l'onglet courant (captures)
+                Tab t = editors.getSelectionModel().getSelectedItem();
+                if (t != null && t.getContent() != null) {
+                    List<javafx.scene.Node> ns = new ArrayList<>(t.getContent().lookupAll(".button"));
+                    ns.addAll(t.getContent().lookupAll(".toggle-button"));
+                    for (javafx.scene.Node n : ns)
+                        if (n instanceof ButtonBase b && act.substring(6).equals(b.getText())) { b.fire(); break; }
+                }
+            });
             else if (act.startsWith("@goto:")) steps.add(() -> {           // @goto:ligne:colonne
                 String[] a2 = act.split(":");
                 if (current() instanceof AsmEditor a) { a.gotoLineAndColumn(Integer.parseInt(a2[1]), Integer.parseInt(a2[2])); a.area.requestFocus(); }
@@ -1244,13 +1957,34 @@ public class StudioApp extends Application {
                 String[] a2 = act.split(":");
                 if (current() instanceof AsmEditor a) { a.gotoLineAndColumn(Integer.parseInt(a2[1]), Integer.parseInt(a2[2])); gotoDefinition(); }
             });
+            else if (act.startsWith("@scroll:")) steps.add(() -> {         // @scroll:h:v (0 a 1) : vues defilantes de l'onglet courant
+                String[] a2 = act.split(":");
+                Tab t = editors.getSelectionModel().getSelectedItem();
+                if (t != null && t.getContent() != null)
+                    for (javafx.scene.Node n : t.getContent().lookupAll(".scroll-pane"))
+                        if (n instanceof ScrollPane sp) { sp.setHvalue(Double.parseDouble(a2[1])); sp.setVvalue(Double.parseDouble(a2[2])); }
+            });
             else if (act.startsWith("@bottom:")) steps.add(() -> bottom.getSelectionModel().select(Integer.parseInt(act.substring(8))));
-            else if (act.startsWith("@new:") || act.startsWith("@newc:") || act.startsWith("@props:") || act.startsWith("@about:")) steps.add(() -> {
+            else if (act.startsWith("@select:")) steps.add(() -> {             // @select:debut:fin (lignes de l'editeur de code)
+                String[] q = act.split(":");
+                if (current() instanceof AsmEditor e) e.area.selectRange(Integer.parseInt(q[1]) - 1, 0, Integer.parseInt(q[2]), 0);
+            });
+            else if (act.equals("@aiinsert")) steps.add(() -> assistant.insertCode());   // bouton « Inserer le code »
+            else if (act.equals("@aifix")) steps.add(() -> assistant.askFix());        // bouton « Corriger avec la bibliotheque »
+            else if (act.startsWith("@ai:")) steps.add(() -> { showAssistant(); assistant.submit(act.substring(4).replace("\\n", "\n")); });
+            else if (act.startsWith("@new:") || act.startsWith("@newc:") || act.startsWith("@props:") || act.startsWith("@about:") || act.startsWith("@aiset:")
+                    || act.startsWith("@banks:") || act.startsWith("@settings:") || act.startsWith("@newcpct:")) steps.add(() -> {
                 String name = act.substring(act.indexOf(':') + 1);
                 if (act.startsWith("@newc:")) {                 // @newc:fichier[:nom du jeu]
                     String[] q = name.split(":", 2);
                     name = q[0];
                     snapNewName = q.length > 1 ? q[1] : "Casse-Brique C";
+                    int at = snapNewName.indexOf('@');                // @newc:fichier:Nom@platform
+                    if (at > 0) {
+                        String gname = snapNewName.substring(at + 1);
+                        snapNewName = snapNewName.substring(0, at);
+                        for (int gi = 0; gi < ProjectFactory.GAMES.size(); gi++) if (ProjectFactory.GAMES.get(gi)[0].equals(gname)) snapGame = gi;
+                    }
                 }
                 final String shotName = name;
                 PauseTransitionHelper.after(900, () -> {
@@ -1264,7 +1998,11 @@ public class StudioApp extends Application {
                             st.close();
                         }
                 });
-                if (act.startsWith("@new")) newProject(); else if (act.startsWith("@about")) about(); else projectProperties();
+                if (act.startsWith("@newcpct")) { snapCpct = true; newProject(); }
+                else if (act.startsWith("@banks")) cartBanks();
+                else if (act.startsWith("@settings")) settingsDialog();
+                else if (act.startsWith("@new")) newProject(); else if (act.startsWith("@about")) about();
+                else if (act.startsWith("@aiset")) aiSettingsDialog(); else projectProperties();
             });
             else {
                 String f = act;

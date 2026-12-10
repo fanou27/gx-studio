@@ -1,0 +1,73 @@
+GX Studio 0.8.3 - manuel de l'emulateur integre, clavier AZERTY
+================================================================
+
+NOUVEAU
+  doc/Emulateur_integre_GXStudio.pdf (et .odt, 10 pages) : le manuel de
+  l'emulateur integre : presentation et fidelite, les 5 facons de le
+  lancer, la fenetre, le plein ecran, le menu F12 (charger, lancer depuis
+  le catalogue, machine...), le clavier (AZERTY, pave, touches f), les
+  manettes (clavier, USB), son et captures, le debogage avec le studio,
+  la comparaison avec Caprice32, limites et depannage, les classes Java.
+  Genere par doc/mkodt_emu.py a partir de doc/emulateur.py.
+  Version anglaise : doc/Emulateur_integre_GXStudio_en.pdf (et .odt),
+  generee par doc/mkodt_emu_en.py a partir de doc/emulateur_en.py ;
+  Aide > Manuel de l'emulateur integre (PDF, English).
+  Ouverture : Aide > Manuel de l'emulateur integre (PDF), et la ligne
+  « Aide : manuel de l'emulateur » du menu F12. Le menu Aide ouvre aussi
+  la documentation de GX Studio et l'installation rapide.
+  Documentation de GX Studio, 4.0 : renvoi vers ce manuel.
+  doc/Emulateur_fonctionnement_interne.pdf (et .odt, 18 pages) : comment
+  l'emulateur est construit : rappels sur le materiel, architecture en
+  couches et patrons de conception, diagrammes de classes UML, chaque
+  classe (Z80, Cpc, Crtc, Asic, Psg, Fdc, Disk, Keyboard, EmuSession,
+  EmuWindow, EmuOsd, Gamepad, DskCatalog), diagrammes de sequence et
+  d'etats, fils d'execution et synchronisation, protocole gxdebug,
+  validation pas a pas, extensions possibles. Genere par
+  doc/mkodt_archi.py a partir de doc/architecture_emulateur.py ; les
+  diagrammes (Mermaid, Graphviz) et leurs sources sont dans doc/uml/.
+  Aide > Manuel : fonctionnement interne de l'emulateur (PDF).
+  doc/Fiche_plan_memoire_CPC.pdf (et .odt, 8 pages) : fiche de reference
+  du plan memoire (RAM, ROM, firmware, ecran, banques du 6128, CPC+) et
+  des peripheriques (ports, Gate Array et ses 27 couleurs, CRTC, PPI, PSG,
+  matrice du clavier, controleur de disquettes, registres de l'ASIC, DMA).
+  Valeurs verifiees dans l'emulateur (ROM d'origine du 464 et du 6128 :
+  HIMEM, debut du programme BASIC, tables de sauts, registres du CRTC) et
+  dans la bibliotheque du studio. Generee par doc/mkodt_fiche.py a partir
+  de doc/fiche_memoire.py ; carte : doc/fiche/carte_memoire.py.
+  Aide > Fiche : plan memoire et peripheriques des CPC (PDF).
+
+CORRIGE
+  1. Clavier AZERTY : la rangee des chiffres (& é " ' ( - è _ ç à) ne
+     faisait rien (JavaFX donne sous Linux le caractere de la touche, ou
+     aucun code pour é è ç à). Elle tape maintenant les chiffres 1 a 0 du
+     CPC, avec ou sans Maj : les jeux qui attendent 1, 2, 3... les recoivent.
+     Le clavier AZERTY est devine par la langue du systeme (francais, hors
+     Canada et Suisse) et reconnu des qu'une touche propre a l'AZERTY arrive.
+  2. Pave numerique : depuis la 0.8.2 il etait les touches f0 a f9 du CPC ;
+     un jeu qui lit la touche « 1 » ne le voyait plus. Il tape de nouveau
+     les chiffres par defaut. Menu F12 > « Pave numerique » : chiffres ou
+     touches f0 a f9 (comme le vrai CPC et Caprice32) ; choix retenu.
+     F1 a F5 du PC restent les touches f1 a f5 du CPC (menu de la cartouche
+     du 6128+ : F1 = BASIC, F2 = Burnin' Rubber).
+
+VERIFIE
+  Evenements JavaFX d'un clavier AZERTY injectes, matrice du CPC lue :
+  & é " ' ( - è _ ç à -> 1 2 3 4 5 6 7 8 9 0, Maj+& -> 1, Maj+é -> 2 ;
+  DIGIT1 (Windows, QWERTY) -> 1 ; pave 1 -> 1 ou f1 selon le choix ;
+  F2 -> f2 ; chaque touche est bien relachee.
+  Pas essaye : un vrai clavier AZERTY (l'ecran virtuel ne change pas de
+  disposition).
+
+FICHIERS
+  nouveaux : doc/fiche_memoire.py, doc/mkodt_fiche.py, doc/fiche/ (carte memoire),
+             doc/Fiche_plan_memoire_CPC.odt / .pdf,
+             doc/architecture_emulateur.py, doc/mkodt_archi.py, doc/uml/ (sources
+             .mmd / .dot et images), doc/Emulateur_fonctionnement_interne.odt / .pdf,
+             doc/emulateur.py, doc/emulateur_en.py, doc/mkodt_emu.py,
+             doc/mkodt_emu_en.py, doc/Emulateur_integre_GXStudio.odt / .pdf,
+             doc/Emulateur_integre_GXStudio_en.odt / .pdf, doc/img/emu_fenetre.png,
+             emu_fichiers.png, emu_lancer.png, emu_plein.png, emu_plus_menu.png
+  modifies : emu/EmuWindow.java, emu/EmuOsd.java, emu/Gamepad.java,
+             ui/StudioApp.java (menu Aide), doc (4.0, le clavier), doc/img/emu_menu.png,
+             pack/modele/LISEZMOI.txt,
+             LISEZMOI.txt, INSTALLATION.txt, caprice32/LISEZMOI.txt, pom.xml

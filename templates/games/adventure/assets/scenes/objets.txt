@@ -1,0 +1,10 @@
+; GX Studio - catalogue des objets et des zones de l'editeur de scene
+; objet NOM sprite=IMAGE prop=defaut ...   (au plus 4 proprietes)
+; zone  NOM couleur=#RGB largeur=.. hauteur=.. prop=defaut ...
+; prop=a:b:c : liste de choix ; prop="texte" : texte ; prop=@scene : une autre scene
+; Le jeu voit K_NOM / Z_NOM (numero du type), P_NOM_PROP (propriete), NOM_PROP_CHOIX.
+objet joueur  sprite=lea0                                              ; position de depart de Lea
+objet chose   sprite=cle   nom="CLE" texte="UNE PETITE CLE." image=cle:livre ; objet a prendre
+zone  marche  couleur=#4F4                                               ; ou Lea peut marcher
+zone  regard  couleur=#4CF nom="CHOSE" texte="RIEN DE SPECIAL."          ; a regarder
+zone  sortie  couleur=#F4F scene=@scene x=320 y=110 besoin=""            ; vers une autre scene

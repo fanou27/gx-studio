@@ -81,7 +81,8 @@ public class AsmEditor extends EditorTab {
         this.onBreakpointsChanged = onBreakpointsChanged;
         breakpoints.addAll(bps);
         area.getStyleClass().add("asm");
-        area.replaceText(Files.readString(file, StandardCharsets.ISO_8859_1));
+        area.replaceText(lire());
+        diskTime = mtime();
         area.getUndoManager().forgetHistory();
         area.moveTo(0);
         area.setParagraphGraphicFactory(gutter());
@@ -355,8 +356,44 @@ public class AsmEditor extends EditorTab {
         area.requestFocus();
     }
 
+    /**
+     * Codage du fichier (0.11.4) : UTF-8 s'il est valide en UTF-8 et contient des accents (sources C
+     * et textes ecrits ailleurs), sinon ISO-8859-1 comme avant ; un .txt sans accent est en UTF-8.
+     */
+    private java.nio.charset.Charset codage = StandardCharsets.ISO_8859_1;
+    private String lire() throws java.io.IOException {
+        byte[] b = Files.readAllBytes(file);
+        boolean ascii = true;
+        for (byte x : b) if (x < 0) { ascii = false; break; }
+        try {
+            String t = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString();
+            codage = ascii && !file.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".txt") ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
+            return t;
+        } catch (java.nio.charset.CharacterCodingException e) {
+            codage = StandardCharsets.ISO_8859_1;
+            return new String(b, StandardCharsets.ISO_8859_1);
+        }
+    }
+
     @Override public void save() throws Exception {
-        Files.writeString(file, area.getText(), StandardCharsets.ISO_8859_1);
+        Files.writeString(file, area.getText(), codage);
+        diskTime = mtime();
+        dirty.set(false);
+    }
+
+    // fichier remplace ou modifie hors du studio (0.8.8) : sans cela, l'editeur garde l'ancien texte
+    // et le prochain enregistrement ecrase la nouvelle version
+    private long diskTime;
+    private long mtime() {
+        try { return Files.getLastModifiedTime(file).toMillis(); } catch (Exception e) { return 0; }
+    }
+    @Override public boolean changedOnDisk() { long t = mtime(); return t != 0 && t != diskTime; }
+    @Override public void keepEditor() { diskTime = mtime(); }
+    @Override public void reloadFromDisk() throws Exception {
+        int caret = area.getCaretPosition();
+        area.replaceText(lire());
+        diskTime = mtime();
+        area.moveTo(Math.min(caret, area.getLength()));
         dirty.set(false);
     }
 

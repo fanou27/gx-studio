@@ -1,0 +1,24 @@
+# GX Studio - scene (x en pixels mode 2, y en lignes)
+type shmup_h
+carte niveau1
+objet joueur 64 90
+objet chasseur 700 40 vie=1 points=10 trajet=droit
+objet chasseur 760 60 vie=1 points=10 trajet=droit
+objet chasseur 820 80 vie=1 points=10 trajet=droit
+objet chasseur 1100 100 vie=1 points=10 trajet=sinus
+objet chasseur 1180 100 vie=1 points=10 trajet=sinus
+objet chasseur 1260 100 vie=1 points=10 trajet=sinus
+objet chasseur 1600 50 vie=1 points=10 trajet=vise
+objet chasseur 1700 130 vie=1 points=10 trajet=vise
+objet chasseur 2300 70 vie=1 points=10 trajet=sinus
+objet chasseur 2380 70 vie=1 points=10 trajet=sinus
+objet chasseur 2460 70 vie=1 points=10 trajet=sinus
+objet chasseur 2900 40 vie=1 points=10 trajet=vise
+objet chasseur 2950 140 vie=1 points=10 trajet=vise
+objet chasseur 3200 90 vie=1 points=10 trajet=droit
+objet chasseur 3250 60 vie=1 points=10 trajet=droit
+objet tourelle 1540 136 vie=2 points=30 cadence=60
+objet tourelle 3204 120 vie=2 points=30 cadence=45
+objet bonus 1400 90 genre=double
+objet bonus 2700 90 genre=vie
+objet boss 3896 60 vie=30 points=500

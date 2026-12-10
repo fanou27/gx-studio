@@ -1,0 +1,58 @@
+Outils de l'emulateur integre (GX Studio 0.8) - pour le developpement du studio
+==============================================================================
+(ne sont pas dans le pack d'installation)
+
+gen_z80.py, assemble_z80.py, Z80.java.tmpl
+    Produisent src/main/java/fr/gxstudio/emu/Z80.java a partir de src/z80.cpp
+    de Caprice32 (switch des opcodes traduits automatiquement ; macros dans le
+    modele) :
+      python3 gen_z80.py <caprice32>/src/z80.cpp > ops.part
+      (table DAA : compiler un petit programme C qui inclut z80daa.h et
+       affiche DAATable en decimal, 16 valeurs par ligne -> daa.txt)
+      python3 assemble_z80.py <caprice32>/src/z80.cpp Z80.java.tmpl daa.txt ops.part > Z80.java
+Crtc.java.tmpl
+    Modele de Crtc.java ; %MAPS% = tables M0Map... extraites de crtc.cpp.
+
+Comparaison pas a pas avec Caprice32 (la methode de validation)
+    1. Caprice32 a la version du correctif (construire-outils.sh, CAP32_REF),
+       correctif GX Studio applique, puis caprice32-trace.patch, puis make.
+       Variables : GX_TRACE=fichier (ou tube nomme), GX_TRACE_N=nombre
+       d'instructions, GX_TRACE_KEYS=touches (voir keys.py).
+       Chaque instruction ecrit 24 octets : PC AF BC DE HL IX IY SP,
+       compteurs du CRTC (caractere, ligne, rangee) et du Gate Array,
+       IFF / interruption en attente / IM / HALT / R, EI en cours.
+    2. Lockstep.java (meme paquetage que l'emulateur) lit la trace et
+       compare l'emulateur Java a chaque instruction ; au premier ecart, il
+       affiche les deux etats.
+         K=$(python3 keys.py 'run"boulder\n' 2600000)
+         mkfifo /tmp/t
+         SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy GX_TRACE=/tmp/t \
+           GX_TRACE_N=60000000 GX_TRACE_KEYS="$K" ./cap32 -c cap32.cfg jeu.dsk &
+         java -cp out/gxstudio.jar:<classes de Lockstep> fr.gxstudio.emu.Lockstep \
+           <caprice32>/rom /tmp/t 999999999 "$K" jeu.dsk
+       (cap32.cfg : scr_style=0, les reglages par defaut du modele 6128)
+       lock.sh fait tout cela (fichier .dsk ou .cpr ; une cartouche demarre
+       Caprice32 en 6128+ : -O system.model=3 -O system.ram_size=128).
+       cap32.cfg : mettre aussi scr_fps=0 (sinon l'affichage des images par
+       seconde de Caprice32 change des points de l'ecran).
+    3. Shot.java : fait tourner N instructions et enregistre l'ecran en PNG.
+    4. Son : GX_AUDIO=fichier fait ecrire a Caprice32 chaque echantillon
+       stereo 16 bits ; Snd.java ecrit les memes echantillons depuis Psg.java ;
+       les deux fichiers doivent etre identiques (cmp).
+    5. Images : GX_SHOT=fichier.png fait enregistrer a Caprice32 son ecran a
+       la fin de la trace ; PShot.java enregistre celui du Java au meme numero
+       d'instruction ; cmpimg.py compare point par point (Caprice32 double
+       les lignes). imgcmp.sh enchaine les trois.
+
+Resultats de la 0.7 : demarrage du BASIC 3 000 000 d'instructions,
+RUN"BOULDER + partie 60 000 000 d'instructions, sans un seul ecart.
+
+Resultats de la 0.8 (ASIC, cartouches, son), manette injectee des deux
+cotes (feu, gauche, droite, haut, bas toutes les 1 000 000 instructions) :
+  pas a pas, 40 000 000 d'instructions identiques pour chacune :
+    Super Nino Jump, Bomb Jack GX, Outrun, Sonic (UK 64K), ORGAMS (6128+),
+    CasseBrique (GX4000), Stellar Wings (C), DemoScroll8GX
+  son : 2 869 715 echantillons identiques (65 s de Boulder Dash)
+  images apres 15 000 000 d'instructions, 0 point different sur 207 360 :
+    Super Nino Jump, Bomb Jack GX, Outrun, Sonic, ORGAMS, CasseBrique,
+    Stellar Wings, DemoScroll8GX

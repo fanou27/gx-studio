@@ -1,0 +1,17 @@
+; Promenade de Pixo (composition originale pour GX Studio)
+canal 0
+vitesse 30
+duree 30
+boucle
+volume A 11
+relache A 5
+volume B 9
+relache B 2
+A: C5 - E5 - G5 - E5 - F5 - D5 - B4 - G4 -
+A: C5 - E5 - G5 - C6 - B5 - G5 - E5 - - -
+A: A4 - C5 - F5 - C5 - G4 - B4 - D5 - B4 -
+A: C5 - E5 - D5 - B4 - C5 - - - - - - -
+B: C3 - G2 - C3 - G2 - G2 - D3 - G2 - D3 -
+B: C3 - G2 - C3 - G2 - E2 - B2 - E2 - B2 -
+B: F2 - C3 - F2 - C3 - G2 - D3 - G2 - D3 -
+B: C3 - G2 - G2 - D3 - C3 - - - - - - -

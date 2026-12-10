@@ -1,0 +1,9 @@
+; GX Studio - catalogue des objets et des zones de l'editeur de scene
+; objet NOM sprite=IMAGE prop=defaut ...   (au plus 4 proprietes)
+; zone  NOM couleur=#RGB largeur=.. hauteur=.. prop=defaut ...
+; prop=a:b:c : liste de choix ; prop="texte" : texte ; prop=@scene : une autre scene
+; Le jeu voit K_NOM / Z_NOM (numero du type), P_NOM_PROP (propriete), NOM_PROP_CHOIX.
+objet joueur   sprite=pixo0                                ; depart de Pixo
+objet boulon   sprite=boulon0  vitesse=2 ronde=200 points=20 ; ennemi qui patrouille (ronde : distance)
+objet piece    sprite=piece0   points=5                      ; piece a ramasser
+objet drapeau  sprite=drapeau                                ; fin du niveau

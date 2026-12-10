@@ -47,10 +47,12 @@ public class CCompiler {
         return sources(p).stream().anyMatch(f -> p.dir.relativize(f).toString().replace('\\', '/').startsWith("src/"));
     }
 
-    /** src/**.c puis lib/c/*.c (bibliotheque, seulement si le projet a du C) */
+    /** src/**.c puis lib/c/*.c (bibliotheque, seulement si le projet a du C), puis
+     *  lib/gdk/*.c (API des modeles de jeux, 0.6 : seulement si le projet en a une copie), puis
+     *  lib/aventure/*.c (moteur d'aventure isometrique, 0.12.0 : idem) */
     static List<Path> sources(Project p) {
         List<Path> r = new ArrayList<>();
-        for (String d : List.of("src", "lib/c")) {
+        for (String d : List.of("src", "lib/c", "lib/gdk", "lib/aventure")) {
             Path dir = p.dir.resolve(d);
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> s = Files.walk(dir)) {
@@ -124,7 +126,7 @@ public class CCompiler {
     /** sdcc -mz80 -S : erreurs "fichier:ligne: error n: texte" vers les messages du studio. */
     private boolean sdcc(String rel, Path asm, Path cwd) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>(List.of(settings.sdcc, "-mz80", "--reserve-regs-iy", "--opt-code-size", "-S",
-                "-I", "lib/c", "-I", "build", "-I", "src", "-o", asm.toAbsolutePath().toString()));
+                "-I", "lib/c", "-I", "lib/gdk", "-I", "lib/aventure", "-I", "build", "-I", "src", "-o", asm.toAbsolutePath().toString()));
         for (String d : p.defines.split("[,\\s]+")) if (!d.isBlank()) cmd.add("-D" + d.trim());
         cmd.add(rel);
         Process proc;
@@ -202,6 +204,37 @@ public class CCompiler {
         for (SdccToRasm.Module m : mods) for (var e : m.initVars.entrySet()) { sb.append(e.getKey()).append(" equ c_ram+").append(off).append('\n'); off += e.getValue(); }
         for (SdccToRasm.Module m : mods) for (var e : m.bssVars.entrySet()) { sb.append(e.getKey()).append(" equ c_ram+").append(off).append('\n'); off += e.getValue(); }
         Files.writeString(p.build().resolve("c_code.asm"), sb.toString(), StandardCharsets.ISO_8859_1);
+        // Les memes morceaux, separes, pour les projets qui repartissent le C sur plusieurs
+        // pages de la cartouche (page 0 en &0000, page de donnees en &C000) :
+        //   build/c/init.asm (c_init), build/c/<module>.asm (code + constantes d'un fichier),
+        //   build/c/data.asm (valeurs initiales, adresses des variables).
+        // main.asm inclut soit c_code.asm, soit init.asm + les modules ou il veut + data.asm.
+        String all = sb.toString();
+        Path cdir = p.build().resolve("c");
+        Files.createDirectories(cdir);
+        int a = all.indexOf("c_init:"), b = all.indexOf("; ======== "), c = all.indexOf("\nc_initializer:");
+        if (b < 0) b = c;
+        Files.writeString(cdir.resolve("init.asm"), "; genere par GX Studio : c_init\n" + all.substring(a, b), StandardCharsets.ISO_8859_1);
+        Files.writeString(cdir.resolve("data.asm"), "; genere par GX Studio : donnees du C\n" + all.substring(c + 1), StandardCharsets.ISO_8859_1);
+        StringBuilder list = new StringBuilder("; genere par GX Studio : modules du C (build/c/<module>.asm)\n");
+        for (SdccToRasm.Module m : mods) {
+            StringBuilder ms = new StringBuilder("; ======== ").append(m.name).append('\n');
+            for (String l : m.code) ms.append(l).append('\n');
+            Files.writeString(cdir.resolve(m.name + ".asm"), ms.toString(), StandardCharsets.ISO_8859_1);
+            list.append("; ").append(m.name).append('\n');
+        }
+        Files.writeString(cdir.resolve("modules.txt"), list.toString(), StandardCharsets.ISO_8859_1);
+        // 0.6 : les memes modules regroupes (pour inclure sans connaitre la liste) :
+        //   rt.asm  = routines de SDCC (rt_*), lib.asm = bibliotheques (lib_*), src.asm = le jeu (src_*)
+        for (String g : List.of("rt", "lib", "src")) {
+            StringBuilder gs = new StringBuilder("; genere par GX Studio : modules " + g + "_* du C\n");
+            for (SdccToRasm.Module m : mods) {
+                if (!m.name.startsWith(g + "_")) continue;
+                gs.append("; ======== ").append(m.name).append('\n');
+                for (String l : m.code) gs.append(l).append('\n');
+            }
+            Files.writeString(cdir.resolve(g + ".asm"), gs.toString(), StandardCharsets.ISO_8859_1);
+        }
         Files.writeString(p.build().resolve("c_vars.inc"), "; genere par GX Studio : RAM des variables du C\nC_RAM_SIZE equ " + Math.max(1, off) + "\n");
     }
 

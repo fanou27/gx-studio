@@ -1,0 +1,27 @@
+GX Studio 0.11.2 - la sauvegarde de la PicoGX dans l'emulateur
+==============================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : la cartouche PicoGX (firmware 1.0.5 et plus) garde 16 Ko de
+sauvegarde par jeu sur sa carte SD (scores, niveaux ouverts, joueurs...).
+Aucun emulateur ne le simulait : impossible de tester un jeu qui s'en sert
+sans passer par la vraie console. Premier jeu du studio a s'en servir :
+Les Reliques de Ramses II (4 joueurs, tableau des scores).
+
+NOUVEAU : sauvegarde PicoGX dans l'emulateur integre
+  - Protocole de la PicoGX : suite de lectures consecutives dans la page 0
+    de la cartouche, &133C, &25C4 puis &0005 (lecture : la page 0 rend la
+    sauvegarde), &0006 (ecriture : chaque lecture de la page 0 ecrit
+    l'octet bas de son adresse, a la suite) ou &0007 (fin). Toute autre
+    lecture de la cartouche casse la suite, comme sur la vraie carte :
+    le code qui parle a la PicoGX doit tourner en RAM, interruptions coupees.
+  - Fichier range comme sur la carte SD : saves/<nom de la cartouche>.sav,
+    a cote du .cpr. Relu au lancement, ecrit a la commande de fin ; la
+    console du studio affiche « PicoGX : sauvegarde ecrite dans ... ».
+  - Pour repartir de zero : supprimer le fichier .sav.
+  - Lancement depuis le studio, emulateur independant, cartouche chargee
+    par le menu, changement de machine : la sauvegarde suit la cartouche.
+
+Fichiers : emu/Cpc.java (protocole), emu/EmuSession.java
+(attachPicoGXSave), emu/EmuWindow.java.
+Reference : https://github.com/Neo2003/PicoGX/blob/master/Programming.md

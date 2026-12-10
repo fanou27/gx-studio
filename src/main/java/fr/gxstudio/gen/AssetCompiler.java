@@ -52,6 +52,7 @@ public class AssetCompiler {
         images(b, screen);
         tiles(b);
         maps(b);
+        scenes();
         animations();
         rasters();
         Files.writeString(b.resolve("images.inc"), "; donnees incluses par le programme principal (images, tuiles, cartes)\n" + dataIncl, StandardCharsets.UTF_8);
@@ -380,6 +381,107 @@ public class AssetCompiler {
                 messages.add(f.getFileName() + " : jeu de tuiles '" + m.tileset + "' introuvable");
             else a("MAP_" + id + "_TILES equ TILES_" + ts + "   ; son jeu de tuiles");
         }
+    }
+
+    // ------------------------------------------------------------------ scenes
+    /**
+     * Scenes (assets/scenes/*.scn) et leur catalogue (objets.txt). Pour chaque scene :
+     * SCN_NOM (en-tete, voir lib/gdk/gdk.h), puis les objets (13 octets : type, x, y,
+     * 4 proprietes) et les zones (17 octets : type, x, y, largeur, hauteur, 4 proprietes).
+     * Shoot'em up horizontal : objets tries par x ; vertical : par y decroissant (la
+     * camera monte) ; ainsi le jeu les fait apparaitre au fil du defilement.
+     */
+    private void scenes() throws IOException {
+        List<Path> files = p.list("scenes", "scn");
+        SceneCatalog cat = SceneCatalog.load(p);
+        for (SceneCatalog.Kind k : cat.kinds) {
+            String kn = (k.zone ? "Z_" : "K_") + id(k.name);
+            a(kn + " equ " + k.id + "            ; " + (k.zone ? "zone " : "objet ") + k.name);
+            for (int i = 0; i < k.params.size(); i++) {
+                SceneCatalog.Param pr = k.params.get(i);
+                a("P_" + id(k.name) + "_" + id(pr.name) + " equ " + i + "            ; propriete " + pr.name);
+                for (int c = 0; c < pr.choices.size(); c++)
+                    a(id(k.name) + "_" + id(pr.name) + "_" + id(pr.choices.get(c)) + " equ " + c);
+            }
+        }
+        if (files.isEmpty()) return;
+        for (int i = 0; i < GameScene.TYPES.size(); i++) a("SCENE_" + GameScene.TYPES.get(i).toUpperCase(Locale.ROOT) + " equ " + i);
+        StringBuilder d = new StringBuilder("; ---- scenes (assets/scenes) ----\n");
+        for (Path f : files) {
+            GameScene sc = GameScene.load(f);
+            String id = Project.ident(f), lo = id.toLowerCase(Locale.ROOT);
+            int type = Math.max(0, GameScene.TYPES.indexOf(sc.type));
+            List<GameScene.Entry> objs = new ArrayList<>(), zones = new ArrayList<>();
+            for (GameScene.Entry e : sc.entries) {
+                if (cat.kind(e.zone, e.kind) == null) { messages.add(f.getFileName() + " : type inconnu '" + e.kind + "' (objets.txt)"); continue; }
+                (e.zone ? zones : objs).add(e);
+            }
+            if (type == 0) objs.sort(Comparator.comparingInt(e -> e.x));
+            if (type == 1) objs.sort((x, y) -> Integer.compare(y.y, x.y));
+            if (objs.size() > 255 || zones.size() > 255) messages.add(f.getFileName() + " : plus de 255 objets ou zones");
+            String map = sc.map == null ? "" : sc.map.trim();
+            boolean hasMap = !map.isEmpty() && Files.exists(p.assets("cartes").resolve(map + ".map"));
+            if (!map.isEmpty() && !hasMap) messages.add(f.getFileName() + " : carte '" + map + "' introuvable");
+            String M = "MAP_" + id(map), T = M + "_TILES";
+            String ts = "";
+            if (hasMap) {
+                TileMap tm = TileMap.load(p.assets("cartes").resolve(map + ".map"));
+                ts = id(tm.tileset);
+            }
+            d.append("SCN_").append(id).append(":                    ; ").append(sc.type).append(", carte ").append(map.isEmpty() ? "(aucune)" : map).append('\n');
+            d.append(String.format(" db %d,%d,%d%n", type, Math.min(255, objs.size()), Math.min(255, zones.size())));
+            if (hasMap) {
+                d.append(String.format(" db %s_W,%s_H,TILES_%s_W,TILES_%s_H,0%n", M, M, ts, ts));
+                d.append(String.format(" dw %s,TILES_%s,TFLAGS_%s%n", M, ts, ts));
+            } else {
+                d.append(" db 0,0,0,0,0\n dw 0,0,0\n");
+            }
+            d.append(String.format(" dw scn_%s_o,scn_%s_z%n", lo, lo));
+            List<String> strings = new ArrayList<>();
+            d.append("scn_").append(lo).append("_o:\n");
+            for (GameScene.Entry e : objs) d.append(entry(cat, e, lo, strings, f));
+            d.append("scn_").append(lo).append("_z:\n");
+            for (GameScene.Entry e : zones) d.append(entry(cat, e, lo, strings, f));
+            for (int i = 0; i < strings.size(); i++)
+                d.append("scn_").append(lo).append("_s").append(i).append(": db ").append(strings.get(i)).append(",0\n");
+        }
+        dataIncl.append(d);
+    }
+
+    private static String id(String n) { return n.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_"); }
+
+    private String entry(SceneCatalog cat, GameScene.Entry e, String lo, List<String> strings, Path f) {
+        SceneCatalog.Kind k = cat.kind(e.zone, e.kind);
+        StringBuilder s = new StringBuilder(String.format(" db %d : dw %d,%d", k.id, e.x, e.y));
+        if (e.zone) s.append(String.format(",%d,%d", e.w, e.h));
+        for (int i = 0; i < SceneCatalog.MAX_PARAMS; i++) {
+            String v = "0";
+            if (i < k.params.size()) {
+                SceneCatalog.Param pr = k.params.get(i);
+                String raw = e.params.getOrDefault(pr.name, pr.def);
+                if (pr.sceneRef) {
+                    String sn = raw.replace("\"", "").trim();
+                    if (sn.isEmpty()) v = "0";
+                    else if (!Files.exists(p.assets("scenes").resolve(sn + ".scn"))) { messages.add(f.getFileName() + " : " + e.kind + "." + pr.name + " : scene '" + sn + "' introuvable"); v = "0"; }
+                    else v = "SCN_" + id(sn);
+                } else if (pr.text) {
+                    String t = raw.startsWith("\"") ? raw : "\"" + raw + "\"";
+                    t = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+                    t = t.toUpperCase(Locale.ROOT).replaceAll("[^\"A-Z0-9 !?:.,'()/+-]", " ");
+                    if (t.equals("\"\"")) v = "0";
+                    else { v = "scn_" + lo + "_s" + strings.size(); strings.add(t); }
+                } else if (!pr.choices.isEmpty()) {
+                    int c = pr.choices.indexOf(raw);
+                    if (c < 0) { messages.add(f.getFileName() + " : " + e.kind + "." + pr.name + " = '" + raw + "' (choix : " + String.join(", ", pr.choices) + ")"); c = 0; }
+                    v = Integer.toString(c);
+                } else {
+                    try { v = Integer.toString(Integer.parseInt(raw.trim()) & 0xFFFF); }
+                    catch (NumberFormatException ex) { messages.add(f.getFileName() + " : " + e.kind + "." + pr.name + " = '" + raw + "' n'est pas un nombre"); }
+                }
+            }
+            s.append(',').append(v);
+        }
+        return s.append("   ; ").append(e.kind).append('\n').toString();
     }
 
     // ------------------------------------------------------------------ animations

@@ -1,0 +1,202 @@
+GX Studio 0.12.0 - INSTALLATION (Linux et Windows)
+(c) 2026 ALONSO Stephane [Fanou]
+==================================================================
+
+GX Studio a besoin de :
+  - Java 17 ou plus (un JDK : il faut javac pour compiler le studio) ;
+  - JavaFX (l'interface graphique) ;
+  - rasm (l'assembleur Z80) : fourni compile dans pack/rasm (Windows 64 bits
+    et Linux x86_64), trouve tout seul par le studio ; ailleurs (ARM...),
+    construire-outils le compile (git, make, gcc, une minute) ;
+  - facultatif : SDCC (projets en C), ffmpeg (import MP3 / OGG / FLAC),
+    CPCteleraNext (projets "C avec CPCteleraNext", 0.11.0, Linux) :
+      sudo apt install build-essential bison flex libboost-dev libfreeimage-dev git
+      git clone -b cpctelera_next https://github.com/Arnaud6128/cpctelera.git ~/cpcteleranext
+      cd ~/cpcteleranext && ./setup.sh        (10 a 20 minutes : SDCC)
+    GX Studio le trouve par CPCT_PATH ou dans ~/cpcteleranext ; sinon
+    Outils > Reglages, champ CPCteleraNext (dossier cpctelera du depot).
+L'emulateur (CPC, CPC+, GX4000) et son debogueur sont dans le studio depuis
+la 0.8 : plus de Caprice32 a compiler. Caprice32 corrige reste possible pour
+comparer (construire-outils -c), il n'est plus necessaire.
+
+
+==================================================================
+0. PACK D'INSTALLATION (sans compiler, sans les sources)
+==================================================================
+  Avec un pack GXStudio-<version>-installateur.zip : le decompresser, puis
+    Windows : installer.bat (double-clic)      Linux : sh ./installer.sh
+  Il installe Java et JavaFX 21 si besoin, copie le studio et rasm (deja
+  compile), cree le lanceur et le raccourci (detail : LISEZMOI.txt du
+  pack, doc/Installation_rapide_GXStudio.pdf, documentation 1.4).
+  Fabriquer le pack, depuis le dossier des sources :
+    pack/fabriquer-pack.sh   (Linux)     pack\fabriquer-pack.bat   (Windows)
+    option --sans-compilation : garde out/gxstudio.jar
+    resultat : dist/GXStudio-<version>-installateur.zip
+  Les sections 1 et 2 decrivent l'installation a partir des sources.
+
+
+==================================================================
+1. LINUX (Debian, Ubuntu, Mint ; Fedora, Arch, openSUSE : voir 1.5)
+==================================================================
+
+1.1 Java et JavaFX
+    sudo apt install openjdk-21-jdk openjfx
+    java -version            (17 ou plus)
+
+1.2 rasm
+  PC x86_64 : rien a faire, le studio prend pack/rasm/rasm-linux-x86_64.
+  Autre processeur (ARM...) : ./construire-outils.sh -d
+  -d installe d'abord git, make, gcc (sudo). Le script recupere rasm, le
+  compile et le range dans outils/rasm/rasm. Il peut etre relance sans
+  risque. Options : ./construire-outils.sh -h
+  Facultatif, pour comparer avec l'emulateur integre : ./construire-outils.sh -d -c
+  construit aussi Caprice32 corrige (outils/caprice32/cap32 ; SDL2,
+  freetype, libpng, zlib).
+
+1.3 Compiler et lancer GX Studio
+    ./build.sh               -> out/gxstudio.jar
+    ./gxstudio.sh            l'interface
+  JavaFX ailleurs que /usr/share/openjfx/lib (SDK de Gluon) :
+    JAVAFX=/chemin/javafx-sdk-21.0.5/lib ./build.sh
+    JAVAFX=/chemin/javafx-sdk-21.0.5/lib ./gxstudio.sh
+
+1.4 Facultatif
+    sudo apt install sdcc ffmpeg
+
+1.5 Autres distributions
+  construire-outils.sh -d (si rasm doit etre compile) connait aussi dnf
+  (Fedora), pacman (Arch) et zypper (openSUSE). JavaFX : paquet openjfx de la distribution, ou SDK de
+  Gluon avec la variable JAVAFX (1.3).
+
+
+==================================================================
+2. WINDOWS 10 / 11
+==================================================================
+
+2.1 Java (JDK)
+  Installer un JDK 17 ou plus, par exemple Eclipse Temurin 21 :
+  https://adoptium.net  (cocher "Set JAVA_HOME" dans l'installateur).
+  Verification dans une NOUVELLE invite de commandes :  javac -version
+
+2.2 JavaFX
+  https://gluonhq.com/products/javafx/ : version 21 (LTS), Windows, x64,
+  type "SDK" (pas "jmods"). Decompresser par exemple dans C:\ : le dossier
+  C:\javafx-sdk-21.0.5\lib doit contenir javafx.controls.jar.
+  Attention :
+    - "Extraire tout" de Windows ajoute parfois un dossier en trop
+      (C:\javafx-sdk-21.0.5\javafx-sdk-21.0.5\lib) : build.bat le trouve
+      quand meme et donne le bon chemin ;
+    - prendre JavaFX 21 : les versions 24 et plus sont incompatibles avec
+      l'editeur de code de GX Studio (RichTextFX) - le studio se ferme au
+      demarrage ("overrides final method ... getUnderlineShape") ; et
+      JavaFX ne doit pas etre plus recent que le JDK. JavaFX 21 marche avec
+      tout JDK 17 ou plus. build.bat et gxstudio.bat le verifient.
+  Variable facultative (Parametres > Variables d'environnement) :
+      JAVAFX = C:\javafx-sdk-21.0.5\lib
+  Sans elle, le SDK est cherche a cote des scripts, dans C:\, dans le
+  dossier de l'utilisateur, dans Telechargements et dans Program Files.
+  Une variable modifiee ne compte que pour les fenetres de commandes
+  ouvertes APRES la modification.
+
+2.3 rasm
+  Rien a faire : le studio prend pack\rasm\rasm.exe (deja compile).
+  Facultatif : construire-outils.bat (double-clic) recompile rasm avec
+  MSYS2 (C:\msys64, propose de l'installer avec winget) ; avec l'option
+  -c, il construit aussi Caprice32 corrige, pour comparer avec
+  l'emulateur integre (copier-dll-caprice.bat si cap32.exe ne demarre
+  pas : "libpng16-16.dll est introuvable").
+
+2.4 Compiler et lancer GX Studio
+    build.bat                -> out\gxstudio.jar
+    gxstudio.bat             l'interface (sans fenetre de commandes)
+  Raccourci sur le bureau : clic droit sur gxstudio.bat > Envoyer vers >
+  Bureau (creer un raccourci).
+
+2.5 Facultatif : projets en C (SDCC)
+  - installer sdcc-x.y.z-x64-setup.exe (https://sdcc.sourceforge.net) ;
+  - puis reparer-sdcc.bat en administrateur (clic droit > Executer en tant
+    qu'administrateur) : SDCC sous Windows ne trouve pas son "cc1"
+    ("cannot execute 'cc1'") ; le script le recopie et teste SDCC.
+  - ffmpeg (import MP3) : https://www.gyan.dev/ffmpeg/builds/, ffmpeg.exe
+    dans le PATH.
+
+
+==================================================================
+3. PREMIER LANCEMENT (Linux et Windows)
+==================================================================
+  rasm et SDCC sont trouves tout seuls : dans le PATH, sinon dans outils/
+  a cote de GX Studio, puis pack/rasm (sources), sinon (Windows) dans
+  Program Files\SDCC. Sinon : Outils > Reglages, indiquer le chemin :
+    rasm      : outils/rasm/rasm         (Windows : outils\rasm\rasm.exe)
+  F5 lance le jeu dans l'emulateur integre (documentation 4.0). Pour
+  comparer avec Caprice32 : Outils > Reglages, decocher l'emulateur
+  integre et indiquer cap32 (construit par construire-outils -c).
+  Les reglages sont dans ~/.gxstudio/settings.properties
+  (Windows : C:\Users\NOM\.gxstudio\settings.properties).
+  Essai : Fichier > Ouvrir un projet > exemples/CasseBrique, puis F5.
+  Premier jeu pas a pas : doc/Tutoriel_casse_brique_GX.pdf
+
+
+==================================================================
+4. DEPANNAGE
+==================================================================
+  Message                                   Solution
+  ----------------------------------------  ------------------------------
+  javac introuvable / release version 17    installer un JDK 17+ (pas un
+    not supported                           JRE) ; Windows : JAVA_HOME
+  module not found: javafx.controls /       JavaFX absent ou mal vise :
+    javafx.controls.jar absent              voir 1.1 / 2.2
+  class file has wrong version              JavaFX plus recent que le JDK :
+                                            prendre JavaFX 21
+  Graphics Device initialization failed     (Linux) natives de JavaFX :
+                                            sudo apt install openjfx
+  pacman : error 429                        serveurs MSYS2 satures :
+                                            attendre, relancer
+  rasm : implicit declaration of            construire-outils.sh trop
+    salvador_compress                       ancien : le remplacer
+  zip : commande introuvable                idem (0.5.3 ne fait plus de zip)
+  "Caprice32 ferme" aussitot,               DLL manquantes :
+    "libpng16-16.dll est introuvable"       copier-dll-caprice.bat
+  "Couldn't open ROM file" (projet CPC)     Reglages, options de Caprice32 :
+                                            -O rom.rom_path=<dossier>/rom
+  sdcpp : cannot execute 'cc1'              reparer-sdcc.bat (administrateur)
+  GX Studio se ferme au demarrage,          JavaFX 24 ou plus : prendre
+    "overrides final method                 JavaFX 21 (2.2). Voir l'erreur :
+    ... getUnderlineShape"                  gxstudio.bat -c, ou le fichier
+                                            .gxstudio\erreur.log
+
+
+==================================================================
+5. OU SONT LES FICHIERS UNE FOIS INSTALLE (pack, 0.7 et 0.8)
+==================================================================
+                      Linux                          Windows
+  GX Studio           ~/gxstudio                     %USERPROFILE%\GXStudio
+                                                     (C:\GXStudio si le nom du
+                                                     compte contient un espace)
+  programme           out/gxstudio.jar (emulateur integre et ses ROM dedans)
+  lanceur             lancer-gxstudio.sh             lancer-gxstudio.bat
+  raccourci           ~/.local/share/applications/   Bureau : GX Studio.lnk
+                      gxstudio.desktop
+  Java, JavaFX        java/, javafx/ (si le pack les a installes)
+  rasm                outils/rasm/ (fourni compile par le pack)
+  documentation       doc/*.pdf
+  modeles, exemples   templates/, exemples/
+  correctif cap32     caprice32/ (facultatif : comparaison, construire-outils -c)
+  reglages            ~/.gxstudio/settings.properties
+                                                     %USERPROFILE%\.gxstudio\
+                                                     settings.properties
+  preferences         ~/.java/.userPrefs/fr/         registre HKCU\Software\
+  de l'interface      gxstudio/ui                    JavaSoft\Prefs\fr\gxstudio\ui
+  vos projets         ~/Documents/GXStudio-projets   %USERPROFILE%\Documents\
+  (Nouveau projet)    (sinon ~/GXStudio-projets)     GXStudio-projets
+  Un projet : projet.gxs, src/, assets/, lib/, build/ (disquette .dsk ou
+  cartouche .cpr, symboles ; refait a chaque compilation), .breakpoints,
+  .watches.
+  Mise a jour : java/, javafx/ et les exemples modifies sont gardes ; rasm
+  est remplace ; un ancien outils/caprice32 n'est pas touche (il ne sert
+  plus : on peut le supprimer).
+  Desinstallation (--desinstaller) : le dossier de GX Studio et le raccourci
+  sont supprimes ; ~/.gxstudio et les projets ranges ailleurs restent.
+  Avant la 0.7, Nouveau projet proposait ~/gxstudio, le dossier du studio
+  lui-meme : y deplacer les projets vers Documents/GXStudio-projets avant de
+  desinstaller.

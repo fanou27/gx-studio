@@ -113,6 +113,27 @@ public class DebugClient implements Closeable {
     public void screenshot(String file) { request("shot " + file, r -> { }); }
     public void key(int row, int bit, boolean down) { request("key " + row + " " + bit + " " + (down ? 1 : 0), r -> { }); }
 
+    /**
+     * Commande avec attente de la reponse (au plus 3 s). A appeler hors du fil JavaFX et hors
+     * du fil de lecture (analyse d'un plantage). null si pas de reponse.
+     */
+    public String ask(String cmd) {
+        java.util.concurrent.CompletableFuture<String> f = new java.util.concurrent.CompletableFuture<>();
+        request(cmd, f::complete);
+        try { return f.get(3, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { return null; }
+    }
+
+    /** Lecture memoire bloquante (voir ask). */
+    public byte[] askMemory(int addr, int len) {
+        String l = ask(String.format("mem %04X %d", addr & 0xFFFF, len));
+        if (l == null || !l.startsWith("MEM ")) return new byte[0];
+        String[] p = l.split("\\s+");
+        String h = p.length > 2 ? p[2] : "";
+        byte[] b = new byte[h.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(h.substring(2 * i, 2 * i + 2), 16);
+        return b;
+    }
+
     /** Lecture memoire (vue du Z80) ; le resultat arrive sur le fil de lecture. */
     public void memory(int addr, int len, Consumer<byte[]> result) { read("mem", addr, len, result); }
 
