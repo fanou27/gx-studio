@@ -15,3 +15,5 @@ out/
 *.class
 tools/banc-essai/classes/
 templates/lib/aventure/outils/gen-aventure.jar
+dist/
+.env

@@ -15,6 +15,7 @@ import java.util.*;
  *   gxstudio run DOSSIER
  *   gxstudio emu [FICHIER.dsk|.cpr] [464|664|6128]   (emulateur seul, sans projet)
  *   gxstudio import MUSIQUE.mid|.mp3|.wav SORTIE.snd [bpm] [secondes]
+ *   gxstudio import MUSIQUE.ym SORTIE.snd [AB|ABC] [secondes] [sans-boucle]   (YM d'Arkos Tracker, 0.13.0)
  *   gxstudio picogx DOSSIER [CARTE_SD]       (compile, copie le .cpr sur la carte de la PicoGX, AutoFlash, ejecte)
  *   gxstudio picogx-menu [CARTE_SD]          (retire AutoFlash : la PicoGX rouvre son menu)
  *
@@ -78,7 +79,22 @@ public class Cli {
                 if (f != null && !Files.isRegularFile(f)) { System.err.println("fichier introuvable : " + f); return 1; }
                 return fr.gxstudio.emu.EmuWindow.runFree(f == null ? null : f.toAbsolutePath(), m);
             }
-            case "import" -> {                      // import MUSIQUE.mid|.mp3|.wav SORTIE.snd [bpm] [secondes]
+            case "import" -> {                      // import MUSIQUE.mid|.mp3|.wav SORTIE.snd [bpm] [secondes] ; MUSIQUE.ym SORTIE.snd [AB|ABC] [secondes] [sans-boucle]
+                if (a[1].toLowerCase().endsWith(".ym")) {               // YM (0.13.0) : Arkos Tracker, Vortex Tracker...
+                    fr.gxstudio.gen.YmImport.Options yo = new fr.gxstudio.gen.YmImport.Options();
+                    for (int i = 3; i < a.length; i++) {
+                        String o = a[i].toUpperCase();
+                        if (o.equals("ABC")) yo.voixC = true;
+                        else if (o.equals("AB")) yo.voixC = false;
+                        else if (o.equals("SANS-BOUCLE") || o.equals("NOLOOP")) yo.loop = false;
+                        else yo.maxSeconds = Double.parseDouble(a[i]);
+                    }
+                    fr.gxstudio.gen.YmImport.Result yr = fr.gxstudio.gen.YmImport.importFile(new java.io.File(a[1]), yo, System.out::println);
+                    java.nio.file.Files.writeString(Paths.get(a[2]), yr.text);
+                    fr.gxstudio.gen.SoundCompiler.Result cr = fr.gxstudio.gen.SoundCompiler.compile(yr.text);
+                    System.out.printf(java.util.Locale.ROOT, "%.1f s, %d LOAD, %d PAUSE, %d octets, erreurs : %s%n", yr.seconds, yr.loads, yr.pauses, cr.words.size() * 2, cr.errors);
+                    return cr.errors.isEmpty() ? 0 : 1;
+                }
                 fr.gxstudio.gen.MusicImport.Options o = new fr.gxstudio.gen.MusicImport.Options();
                 if (a.length > 3) o.bpm = Double.parseDouble(a[3]);
                 if (a.length > 4) o.maxSeconds = Double.parseDouble(a[4]);

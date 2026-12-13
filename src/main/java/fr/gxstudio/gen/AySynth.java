@@ -7,6 +7,8 @@ import java.util.List;
  * Petit emulateur du PSG AY-3-8912 (1 MHz) pilote par une liste DMA :
  * permet d'ecouter une musique ou un bruitage sans lancer l'emulateur.
  * Une instruction est executee par ligne d'ecran (64 us), comme le DMA de l'ASIC.
+ * L'enveloppe materielle (registres 11, 12, 13 ; volume 16) est jouee depuis la 0.13.0,
+ * pour ecouter les musiques importees d'Arkos Tracker (instruments « hard »).
  *
  * (c) 2026 ALONSO Stéphane [Fanou]
  */
@@ -25,6 +27,7 @@ public class AySynth {
         int[] cnt = new int[3];
         boolean[] out = new boolean[3];
         int noiseCnt = 0, lfsr = 1;
+        int envCnt = 0, envStep = 0;                  // enveloppe : pas (0..15) depuis la derniere ecriture de R13
         boolean noiseOut = false;
         int nSamples = (int) (maxSeconds * RATE);
         short[] pcm = new short[nSamples];
@@ -39,7 +42,11 @@ public class AySynth {
                 else if (ptr < words.size()) {
                     int w = words.get(ptr++);
                     switch (w & 0xF000) {
-                        case 0x0000 -> reg[(w >> 8) & 15] = w & 0xFF;
+                        case 0x0000 -> {
+                            int r = (w >> 8) & 15;
+                            reg[r] = w & 0xFF;
+                            if (r == 13) { envCnt = 0; envStep = 0; }   // ecrire R13 relance l'enveloppe
+                        }
                         case 0x1000 -> wait = (w & 0xFFF) * (prescaler + 1) - 1;
                         case 0x2000 -> { loopCount = w & 0xFFF; loopPtr = ptr; }
                         default -> {
@@ -56,6 +63,8 @@ public class AySynth {
                     int per = Math.max(1, (reg[c * 2] | (reg[c * 2 + 1] & 15) << 8));
                     if (++cnt[c] >= per) { cnt[c] = 0; out[c] = !out[c]; }
                 }
+                int ep = Math.max(1, reg[11] | reg[12] << 8);   // un pas toutes les 2 x periode (horloge 125 kHz)
+                if (++envCnt >= ep * 2) { envCnt = 0; if (envStep < 1 << 20) envStep++; }
                 int np = Math.max(1, reg[6] & 31);
                 if (++noiseCnt >= np * 2) {
                     noiseCnt = 0;
@@ -66,7 +75,8 @@ public class AySynth {
                 for (int c = 0; c < 3; c++) {
                     boolean toneOn = (reg[7] & (1 << c)) == 0, noiseOn = (reg[7] & (8 << c)) == 0;
                     boolean v = (!toneOn || out[c]) && (!noiseOn || noiseOut);
-                    if (v) sum += VOL[reg[8 + c] & 15];
+                    int vr = reg[8 + c];
+                    if (v) sum += VOL[(vr & 16) != 0 ? envVolume(reg[13], envStep) : vr & 15];
                 }
             }
             acc += sum / 8;
@@ -88,6 +98,18 @@ public class AySynth {
         short[] r = new short[produced];
         System.arraycopy(pcm, 0, r, 0, produced);
         return r;
+    }
+
+    /** Volume (0-15) de l'enveloppe de forme {@code shape} au pas {@code step} (16 pas par cycle, comme l'AY). */
+    static int envVolume(int shape, int step) {
+        boolean cont = (shape & 8) != 0, att = (shape & 4) != 0, alt = (shape & 2) != 0, hold = (shape & 1) != 0;
+        int cycle = step >> 4, k = step & 15;
+        if (cycle > 0) {
+            if (!cont) return 0;
+            if (hold) return att ^ alt ? 15 : 0;
+        }
+        boolean up = att ^ (alt && (cycle & 1) != 0);
+        return up ? k : 15 - k;
     }
 
     /** Joue dans un fil separe ; stop() interrompt. */

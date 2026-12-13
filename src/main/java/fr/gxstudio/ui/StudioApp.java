@@ -274,6 +274,7 @@ public class StudioApp extends Application {
                 item("Fiche : plan mémoire et périphériques des CPC (PDF)", null, () -> openDoc("Fiche_plan_memoire_CPC.pdf")),
                 item("Installation rapide (PDF)", null, () -> openDoc("Installation_rapide_GXStudio.pdf")),
                 item("Fiche : assistant IA (PDF)", null, () -> openDoc("Assistant_IA_GXStudio.pdf")),
+                item("Fiche : importer une musique d'Arkos Tracker (YM) (PDF)", null, () -> openDoc("Import_YM_Arkos_GXStudio.pdf")),
                 item("Tutoriel : mon premier jeu de plateau avec l'assistant IA (PDF)", null, () -> openDoc("Tutoriel_plateau_assistant_IA.pdf")),
                 item("Manuel de référence de CPCteleraNext (navigateur)", null, this::cpctDoc),
                 new SeparatorMenuItem(),
@@ -1797,7 +1798,7 @@ public class StudioApp extends Application {
         Alert aboutAlert = new Alert(Alert.AlertType.INFORMATION);
         aboutAlert.initOwner(stage);
         aboutAlert.setTitle("À propos de GX Studio");
-        aboutAlert.setHeaderText("GX Studio 0.12.0 - Environnement de Développement CPC / CPC+ / GX4000");
+        aboutAlert.setHeaderText("GX Studio 0.13.0 - Environnement de Développement CPC / CPC+ / GX4000");
         ImageView logoView = new ImageView();
         try {
             logoView.setImage(new Image(getClass().getResourceAsStream("/fr/gxstudio/logo.jpeg")));

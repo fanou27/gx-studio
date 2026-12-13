@@ -1,0 +1,81 @@
+GX Studio 0.13.0 - import des musiques YM (Arkos Tracker)
+=========================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : un musicien de la scene CPC (leZone) compose pour Meurtre au
+Louvre avec Arkos Tracker 3, avec des instruments « hard » (enveloppe
+materielle de l'AY). Le studio savait importer du MIDI et du MP3, mais pas
+la musique d'un vrai tracker. Arkos exporte en YM : les registres du PSG
+image par image, deja calcules (instruments, arpeges, enveloppes). Le studio
+les recopie tels quels dans une liste DMA : le jeu sonne comme le tracker.
+
+NOUVEAU : import YM (gen/YmImport.java)
+  - Editeur de sons : bouton « Importer MIDI / MP3 / WAV / YM… », choisir un
+    fichier .ym. Ligne de commande :
+      gxstudio import MUSIQUE.ym SORTIE.snd [AB|ABC] [secondes] [sans-boucle]
+  - Formats lus : YM2!, YM3!, YM3b, YM5!, YM6! (entrelaces ou non), et les
+    fichiers YM compresses par LHA (methode -lh5-, en-tetes de niveau 0, 1, 2 ;
+    decompresseur integre, rien a installer).
+  - Le resultat est un .snd en instructions directes : a chaque image, un
+    LOAD par registre qui change, puis une PAUSE jusqu'a l'image suivante
+    (312,5 lignes a 50 Hz ; la fraction est repartie, la boucle retombe a la
+    ligne pres). REPEAT 4095 ... LOOP a l'image de boucle du fichier : une
+    introduction jouee une fois, puis la boucle.
+  - Voies : AB par defaut (A, B, bruit, enveloppe ; la voie C reste libre pour
+    les bruitages du jeu ; dans le melangeur R7, les bits de la voie C restent
+    « son, sans bruit », l'etat de psg.snd). ABC : les trois voies (musique de
+    titre, sans bruitages pendant).
+  - R13 (forme de l'enveloppe) n'est ecrit que quand le fichier le demande
+    (valeur differente de 255) : l'ecrire relance l'enveloppe.
+  - Horloge du fichier differente du 1 MHz du CPC (2 MHz : Atari ST) : les
+    periodes (son, bruit, enveloppe) sont recalculees.
+  - Effets propres au YM6 (SID, digidrums, sync-buzzer) : signales et ignores.
+  - Le texte commence par l'origine du morceau (fichier, titre, auteur, duree,
+    boucle). L'editeur l'ouvre dans l'onglet Texte : « Musique importee d'un
+    fichier YM ». La grille n'est pas utilisee pour ces sons.
+
+NOUVEAU : l'ecoute dans l'editeur joue l'enveloppe materielle (gen/AySynth.java)
+  - Registres 11, 12, 13 et volume 16 : les 16 formes d'enveloppe de l'AY
+    (descente, montee, dents de scie, triangle, avec ou sans maintien),
+    relancees a chaque ecriture de R13. Avant, un son « hard » etait muet a
+    l'ecoute (l'emulateur, lui, le jouait deja).
+
+Aide : Aide > Fiche : importer une musique d'Arkos Tracker (YM) (PDF),
+doc/Import_YM_Arkos_GXStudio.pdf (exporter depuis Arkos, importer, ecouter,
+utiliser dans un jeu, place en memoire, limites).
+
+Essais
+  - Exactitude : le theme de Meurtre au Louvre (theme.snd) joue par le DMA,
+    releve image par image, ecrit en YM6, reimporte : 3 200 images comparees
+    (deux tours de boucle), 0 difference sur les registres des voies A et B ;
+    un tour dure 500 000 lignes, soit 1 600 images exactement. 942 octets
+    (860 pour l'original note par note).
+  - LHA : fichiers d'essai compresses en -lh5- (verifies par lhasa), dont un
+    texte de 528 Ko (plusieurs blocs) et 200 Ko d'octets aleatoires (codes
+    longs) : decompresses a l'identique. Import du theme compresse = import
+    du theme brut.
+  - Instruments « hard » de leZone (Arkos Tracker 3 : « electricite »,
+    triangle ; « alarme », dents de scie), en YM6, importes, mis comme
+    musique de titre du modele « Enquete » : dans l'emulateur (banc d'essai,
+    audio.wav), 248 Hz module a 129 Hz puis 196 Hz module a 206 Hz, en boucle
+    toutes les 1,56 s, comme dans Arkos. L'ecoute de l'editeur donne les memes
+    frequences.
+  - Meurtre au Louvre compile par la 0.13.0 : cartouche identique a l'octet
+    pres a celle de la 0.12.0.
+
+Limites
+  - Place : une musique importee pese de quelques dizaines d'octets a environ
+    1 Ko par seconde, selon ce que les instruments font bouger a chaque image
+    (vibrato, arpeges, volume). L'editeur affiche la taille ; au-dela de
+    6 000 octets, verifier la place en RAM (les listes DMA sont lues en RAM).
+  - Une seule enveloppe pour les 3 voies (c'est l'AY) : un bruitage « hard »
+    sur la voie C derange une musique qui utilise aussi l'enveloppe, le temps
+    qu'il sonne.
+  - En mode AB, si la musique change le melangeur (bruit sur A ou B), elle
+    reecrit R7 : un bruitage a bruit sur la voie C (explosion, fumee) peut
+    perdre son bruit pendant ce changement.
+
+Fichiers modifies : gen/YmImport.java (nouveau), gen/AySynth.java,
+ui/MusicEditor.java, ui/StudioApp.java (Aide, A propos), Cli.java, pom.xml,
+LISEZMOI.txt, INSTALLATION.txt, tools/banc-essai, doc/Import_YM_Arkos_GXStudio.pdf
+(nouveau), publier-github.sh (nouveau : mise a jour du depot GitHub).

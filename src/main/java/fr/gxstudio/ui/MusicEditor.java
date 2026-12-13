@@ -24,7 +24,7 @@ import java.util.*;
 /**
  * Editeur de musique facon "tracker" : 3 voies (A, B, C), une ligne par pas, saisie au
  * clavier (disposition AZERTY) ou au piano, volumes par note, ecoute immediate,
- * import de fichiers MIDI, MP3, WAV... L'onglet Texte montre le fichier .snd produit.
+ * import de fichiers MIDI, MP3, WAV, et YM (Arkos Tracker, 0.13.0). L'onglet Texte montre le fichier .snd produit.
  *
  * (c) 2026 ALONSO Stéphane [Fanou]
  */
@@ -78,11 +78,12 @@ public class MusicEditor extends EditorTab {
         if (rawSound) {
             gridTab.setDisable(true);
             tabs.getSelectionModel().select(textTab);
-            status.setText("Bruitage (instructions directes) : édition en texte.");
+            status.setText(src.contains("fichier YM") ? "Musique importée d'un fichier YM (registres image par image) : édition en texte."
+                    : "Bruitage (instructions directes) : édition en texte.");
         }
         tabs.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> switchTab(b));
         Button play = new Button("▶ Écouter"), playFrom = new Button("▶ Depuis le curseur"), stop = new Button("■ Stop"),
-               imp = new Button("Importer MIDI / MP3 / WAV…");
+               imp = new Button("Importer MIDI / MP3 / WAV / YM…");
         play.setOnAction(e -> play(0));
         playFrom.setOnAction(e -> play(row));
         stop.setOnAction(e -> stopPlay());
@@ -462,10 +463,12 @@ public class MusicEditor extends EditorTab {
     private void importMusic() {
         FileChooser fc = new FileChooser();
         fc.setTitle("Musique à importer");
-        fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Musiques", "*.mid", "*.midi", "*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a"),
+        fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Musiques", "*.mid", "*.midi", "*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a", "*.ym", "*.YM"),
+                new FileChooser.ExtensionFilter("YM (Arkos Tracker, Vortex Tracker...)", "*.ym", "*.YM"),
                 new FileChooser.ExtensionFilter("Tous", "*.*"));
         File f = fc.showOpenDialog(canvas.getScene().getWindow());
         if (f == null) return;
+        if (f.getName().toLowerCase(Locale.ROOT).endsWith(".ym")) { importYm(f); return; }
         boolean midi = f.getName().toLowerCase(Locale.ROOT).matches(".*\\.(mid|midi)$");
         MusicImport.Options o = new MusicImport.Options();
         Dialog<ButtonType> d = new Dialog<>();
@@ -522,6 +525,59 @@ public class MusicEditor extends EditorTab {
         Thread t = new Thread(task, "import");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Import YM (0.13.0) : les registres du PSG image par image (export d'Arkos Tracker...).
+     * Le resultat est un son en instructions directes (LOAD / PAUSE) : il s'ecoute et se
+     * modifie dans l'onglet Texte, la grille n'est pas utilisee.
+     */
+    private void importYm(File f) {
+        Dialog<ButtonType> d = new Dialog<>();
+        d.setTitle("Importer " + f.getName());
+        ToggleGroup tg = new ToggleGroup();
+        RadioButton ab = new RadioButton("Voies A et B (la voie C reste libre pour les bruitages du jeu)"),
+                    abc = new RadioButton("Voies A, B et C (musique de titre, sans bruitages pendant)");
+        ab.setToggleGroup(tg); abc.setToggleGroup(tg); ab.setSelected(true);
+        CheckBox loopC = new CheckBox("Musique en boucle (à partir de l'image de boucle du fichier)");
+        loopC.setSelected(true);
+        Spinner<Double> maxS = new Spinner<>(0.0, 600.0, 0.0, 5.0);
+        maxS.setEditable(true); maxS.setPrefWidth(95);
+        GridPane g = new GridPane();
+        g.setHgap(8); g.setVgap(8); g.setPadding(new Insets(12));
+        int r = 0;
+        g.add(ab, 0, r++, 2, 1);
+        g.add(abc, 0, r++, 2, 1);
+        g.add(loopC, 0, r++, 2, 1);
+        g.addRow(r++, new Label("Durée maximale (s, 0 = tout le morceau)"), maxS);
+        g.add(new Label("YM : les registres du PSG image par image, tels que le tracker les a calculés (instruments,\n"
+                + "arpèges, enveloppes « hard »). Arkos Tracker : Fichier > Exporter > YM. Le son importé s'édite en texte\n"
+                + "(LOAD = un registre, PAUSE = attente en lignes d'écran) ; il pèse plus lourd qu'une grille."), 0, r, 2, 1);
+        d.getDialogPane().setContent(g);
+        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        d.initOwner(canvas.getScene().getWindow());
+        if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        YmImport.Options o = new YmImport.Options();
+        o.voixC = abc.isSelected();
+        o.loop = loopC.isSelected();
+        o.maxSeconds = maxS.getValue();
+        o.channel = chan.getValue() == null ? 0 : chan.getValue();
+        try {
+            List<String> notes = new ArrayList<>();
+            YmImport.Result res = YmImport.importFile(f, o, notes::add);
+            rawSound = true;
+            gridTab.setDisable(true);
+            tabs.getSelectionModel().select(textTab);
+            text.replaceText(res.text);
+            text.setStyleSpans(0, SoundEditor.hl(res.text));
+            dirty.set(true);
+            updateSize();
+            status.setText(String.format(Locale.ROOT, "Importé : %s - %.1f s, %d octets%s. Écoutez, puis enregistrez (Ctrl+S).",
+                    f.getName(), res.seconds, res.bytes(), res.warnings.isEmpty() ? "" : " - " + String.join(" ; ", res.warnings)));
+        } catch (Exception ex) {
+            status.setText("Échec de l'import");
+            new Alert(Alert.AlertType.ERROR, "Import YM impossible : " + ex.getMessage()).showAndWait();
+        }
     }
 
     @Override public void save() throws Exception {

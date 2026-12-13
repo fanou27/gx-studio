@@ -1,4 +1,4 @@
-# (c) 2026 ALONSO Stephane [Fanou] - GX Studio 0.12.0
+# (c) 2026 ALONSO Stephane [Fanou] - GX Studio 0.13.0
 # Banc d'essai : la solution du jeu d'enquete de depart (Fichier > Nouveau projet, modele
 # « Enquete / aventure isometrique »). Titre, Qui joue ?, difficulte, introduction, puis :
 # lampe, poste de garde (indice), guichet (cle), grille, coffre (code 2247) -> VICTOIRE.
