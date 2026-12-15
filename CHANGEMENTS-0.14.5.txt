@@ -1,0 +1,31 @@
+GX Studio 0.14.5 - listes de son dans une autre page
+=====================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : Kumite Tournament etape 5 (le tournoi, l'ordinateur, le Grand
+Maitre) ne tenait plus : la page 0 contenait 7 Ko de listes de son qui ne
+servent qu'au demarrage (elles sont recopiees en RAM, le DMA ne lit que la
+RAM), et la page 1 etait pleine de code C.
+
+NOUVEAU : sons_separes=1 (projet.gxs)
+  - Les listes de son vont dans build/sons.asm au lieu de gen.asm ; gen.asm
+    garde les constantes (NOM_OFS, NOM_CH, NOM_SPEED, SND_LISTS_SIZE). Le
+    programme inclut build/sons.asm dans la page de son choix et definit
+    SONS_PAGE (equ) : dma_init (lib/plus/dma.asm) branche cette page le temps
+    de la recopie, puis remet la page d'avant (cur_page).
+  - Sans l'option, rien ne change (Meurtre au Louvre et le modele shoot
+    horizontal donnent des cartouches identiques a l'octet).
+  - Projet > Mettre a jour la bibliotheque recopie le nouveau lib/plus/dma.asm.
+
+ASTUCE (sans changement du studio) : un projet en C peut repartir ses fichiers
+  sur plusieurs pages. Chaque fichier src/NOM.c donne build/c/src_NOM.asm :
+  main.asm peut inclure src_donnees.asm en page 0 (tables, textes) et
+  src_jeu.asm en page 1, au lieu de build/c/src.asm. Kumite range ainsi ses
+  zones de coup, sa police et ses textes en page 0 (src/donnees.c).
+
+TESTS
+  - Kumite Tournament etape 5 : son au demarrage et pendant le jeu (banc
+    d'essai), tournoi complet, lance dans l'emulateur du studio avec le
+    debogueur : aucun arret.
+  - Meurtre au Louvre et modele shoot horizontal en C : cartouches identiques
+    a la 0.14.4.

@@ -2,6 +2,16 @@ GX Studio @VERSION@ - pack d'installation (sans les sources)
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
 
+GXStudio - IDE & emulateur pour Amstrad CPC+ et GX4000
+  Developpe par Stephane Alonso (fanou27), GXStudio permet de creer des jeux
+  et demos en assembleur Z80, en C ou sans code, avec emulateur integre
+  (portage Java de Caprice32). Classe 2e de la Wild Compo a retroISTANBUL
+  2026 (9,250 pts).
+  Depot officiel : compte GitHub fanou27 - https://github.com/fanou27/gx-studio
+  Exemples : https://fanou27.itch.io/gx-studio
+  (Sans lien avec le domaine gxstudio.fr ni avec l'organisation homonyme
+  github.com/GxStudio.)
+
 Atelier de creation de jeux Amstrad CPC / CPC+ / GX4000 : interface JavaFX,
 assembleur rasm (fourni compile), emulateur CPC / CPC+ / GX4000 integre avec
 son debogueur (rien a compiler). Ce pack contient le studio

@@ -9,6 +9,8 @@
 ;=============================================================================
 
 ; dma_init : recopie les listes en RAM et arrete les canaux
+;   (0.14.5) avec sons_separes=1 dans projet.gxs, les listes sont dans build/sons.asm, que
+;   le programme range dans la page SONS_PAGE (equ a definir) : elles sont lues dans cette page
 dma_init:
         xor a
         ld (dma_en),a
@@ -19,7 +21,21 @@ dma_init:
         ld a,b                          ; projet sans aucun son : LDIR avec BC = 0
         or c                            ; copierait 64 Ko et effacerait tout
         ret z
+        ifdef SONS_PAGE                 ; (0.14.5, sons_separes=1) listes dans la page SONS_PAGE
+        push bc
+        ld a,SONS_PAGE
+        ld bc,ROMSEL
+        or #80
+        out (c),a
+        pop bc
         ldir
+        ld a,(cur_page)                 ; la page d'avant revient
+        ld bc,ROMSEL
+        or #80
+        out (c),a
+        else
+        ldir
+        endif
         ret
 
 ; dma_bit : A = canal (0-2) -> A = masque (1, 2 ou 4)

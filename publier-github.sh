@@ -35,6 +35,7 @@ TRAVAIL="$T"
 command -v git >/dev/null   || stop "git n'est pas installe (sudo apt install git)."
 command -v gh >/dev/null    || stop "gh n'est pas installe (sudo apt install gh)."
 command -v rsync >/dev/null || stop "rsync n'est pas installe (sudo apt install rsync)."
+command -v python3 >/dev/null || stop "python3 n'est pas installe (sudo apt install python3)."
 gh auth status >/dev/null 2>&1 || stop "gh n'est pas connecte. Tapez :  gh auth login   puis relancez."
 
 VERSION=$(sed -n '/<artifactId>gxstudio<\/artifactId>/{n;s:.*<version>\(.*\)</version>.*:\1:p;q;}' "$SOURCES/pom.xml")
@@ -65,6 +66,29 @@ git fetch -q origin --tags
 git merge -q --ff-only "origin/$BRANCHE" 2>/dev/null || {
     git merge --no-edit "origin/$BRANCHE" || stop "conflit avec ce qui est sur GitHub : reglez-le dans $TRAVAIL (git status), commitez, relancez."
 }
+
+# 1b. README.md (tenu sur GitHub, pas dans les sources) : le texte de presentation de A_PROPOS.md
+#     est place sous le titre, ou remplace celui d'avant (entre ses deux balises). Idempotent.
+if [ -f "$SOURCES/A_PROPOS.md" ]; then
+    python3 - "$SOURCES/A_PROPOS.md" README.md <<'PY'
+import os, re, sys
+bloc = open(sys.argv[1], encoding="utf-8").read().strip() + "\n"
+r = open(sys.argv[2], encoding="utf-8").read() if os.path.exists(sys.argv[2]) else "# GX Studio\n"
+m = re.search(r"<!-- gx-studio:a-propos.*?<!-- /gx-studio:a-propos -->\n?", r, re.S)
+if m:
+    r2 = r[:m.start()] + bloc + r[m.end():]
+else:
+    l = r.split("\n", 1)
+    r2 = (l[0] + "\n\n" + bloc + "\n" + (l[1].lstrip("\n") if len(l) > 1 else "")) if l[0].startswith("# ") else bloc + "\n" + r
+if r2 != r:
+    open(sys.argv[2], "w", encoding="utf-8").write(r2)
+PY
+    if [ -n "$(git status --porcelain README.md)" ]; then
+        git add README.md
+        git commit -q -m "README : présentation de GX Studio, dépôt officiel et exemples"
+        echo "README.md : texte de presentation mis a jour"
+    fi
+fi
 
 # 2. La version : copie des sources, commit et tag (sauf si ce tag existe deja)
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then

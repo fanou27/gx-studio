@@ -249,7 +249,10 @@ public class AssetCompiler {
     // ------------------------------------------------------------------ sons
     private void sounds() throws IOException {
         List<Path> files = p.list("sons", "snd");
-        a("snd_lists:");
+        // 0.14.5 : sons_separes=1 -> les listes vont dans build/sons.asm (constantes dans gen.asm)
+        StringBuilder data = p.sonsSepares ? new StringBuilder(
+                "; ---- genere par GX Studio : listes de son (assets/sons), a inclure dans la page SONS_PAGE ----\nsnd_lists:\n") : null;
+        if (data == null) a("snd_lists:");
         int off = 0;
         for (Path f : files) {
             SoundCompiler.Result r = SoundCompiler.compile(Files.readString(f, StandardCharsets.UTF_8));
@@ -262,11 +265,14 @@ public class AssetCompiler {
             for (int i = 0; i < w.size(); i += 12) {
                 StringBuilder s = new StringBuilder(" dw ");
                 for (int k = i; k < Math.min(w.size(), i + 12); k++) s.append(k > i ? "," : "").append(String.format("#%04X", w.get(k)));
-                a(s.toString());
+                if (data != null) data.append(s).append('\n'); else a(s.toString());
             }
             off += 2 * w.size();
         }
         a("SND_LISTS_SIZE equ " + off);
+        Path sf = p.build().resolve("sons.asm");
+        if (data != null) Files.writeString(sf, data.toString(), StandardCharsets.UTF_8);
+        else Files.deleteIfExists(sf);
         if (p.target.plus) { a("dma_lists equ snd_lists"); a("DMA_LISTS_SIZE equ SND_LISTS_SIZE"); }
     }
 

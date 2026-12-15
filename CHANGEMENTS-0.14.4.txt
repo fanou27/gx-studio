@@ -1,0 +1,19 @@
+GX Studio 0.14.4 - presentation du projet
+=========================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+NOUVEAU : texte de presentation
+  - A_PROPOS.md : « GXStudio - IDE & emulateur pour Amstrad CPC+ et GX4000 »,
+    l'auteur (Stephane Alonso, fanou27), ce que fait le studio, le classement
+    a la Wild Compo de retroISTANBUL 2026 (2e, 9,250 pts), le depot officiel
+    (https://github.com/fanou27/gx-studio), les exemples
+    (https://fanou27.itch.io/gx-studio) et l'absence de lien avec gxstudio.fr
+    et l'organisation github.com/GxStudio.
+  - Le meme texte en tete de LISEZMOI.txt et du LISEZMOI du pack d'installation.
+  - publier-github.sh place ce texte dans le README.md du depot GitHub, sous
+    son titre (le README reste tenu sur GitHub, il n'est pas dans les sources).
+    S'il y est deja, le texte est remplace entre ses deux balises
+    <!-- gx-studio:a-propos --> : relancer le script ne le double pas. Le
+    script demande maintenant python3.
+
+Aucun changement du studio lui-meme ni des bibliotheques depuis la 0.14.3.

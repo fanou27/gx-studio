@@ -7,7 +7,7 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Banc d'essai sans fenetre pour les cartouches CPC+ / GX4000 de GX Studio 0.14.3.
+ * Banc d'essai sans fenetre pour les cartouches CPC+ / GX4000 de GX Studio 0.14.5.
  * Joue un script (manette, attentes, captures d'ecran, son, lecture/ecriture memoire)
  * sur l'emulateur integre du studio : sert a verifier un jeu sans ecran ni clavier.
  *

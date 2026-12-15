@@ -1,6 +1,16 @@
-GX Studio 0.14.3 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
+GX Studio 0.14.5 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
+
+GXStudio - IDE & emulateur pour Amstrad CPC+ et GX4000
+  Developpe par Stephane Alonso (fanou27), GXStudio permet de creer des jeux
+  et demos en assembleur Z80, en C ou sans code, avec emulateur integre
+  (portage Java de Caprice32). Classe 2e de la Wild Compo a retroISTANBUL
+  2026 (9,250 pts).
+  Depot officiel : compte GitHub fanou27 - https://github.com/fanou27/gx-studio
+  Exemples : https://fanou27.itch.io/gx-studio
+  (Sans lien avec le domaine gxstudio.fr ni avec l'organisation homonyme
+  github.com/GxStudio.)
 
 Interface JavaFX (Linux et Windows), assembleur rasm, emulateur CPC / CPC+ /
 GX4000 integre avec son debogueur (son, sprites, DMA, rasters).
@@ -29,6 +39,15 @@ En bref
   Les chemins de rasm et SDCC sont trouves tout seuls (outils/, pack/rasm,
   PATH) ; sinon : Outils > Reglages. Caprice32 n'est plus necessaire
   (construire-outils -c le construit si on veut comparer).
+
+Nouveau en 0.14.5 : listes de son dans une autre page
+  Detail : CHANGEMENTS-0.14.5.txt. sons_separes=1 dans projet.gxs : les
+  listes de son vont dans build/sons.asm, a ranger dans la page SONS_PAGE ;
+  la page 0 garde la place (7 Ko de plus pour Kumite Tournament).
+
+Nouveau en 0.14.4 : presentation du projet
+  Detail : CHANGEMENTS-0.14.4.txt. Texte de presentation (auteur, depot
+  officiel, exemples) en tete de ce fichier et du README de GitHub.
 
 Nouveau en 0.14.3 : grands sprites retournes au dessin
   Detail : CHANGEMENTS-0.14.3.txt. Numero d'image + GS_MIROIR (&80) dans
