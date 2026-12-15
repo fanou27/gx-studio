@@ -49,10 +49,11 @@ public class CCompiler {
 
     /** src/**.c puis lib/c/*.c (bibliotheque, seulement si le projet a du C), puis
      *  lib/gdk/*.c (API des modeles de jeux, 0.6 : seulement si le projet en a une copie), puis
-     *  lib/aventure/*.c (moteur d'aventure isometrique, 0.12.0 : idem) */
+     *  lib/aventure/*.c (moteur d'aventure isometrique, 0.12.0 : idem), puis
+     *  lib/combat/*.c (overscan et grands sprites, 0.14.0 : idem) */
     static List<Path> sources(Project p) {
         List<Path> r = new ArrayList<>();
-        for (String d : List.of("src", "lib/c", "lib/gdk", "lib/aventure")) {
+        for (String d : List.of("src", "lib/c", "lib/gdk", "lib/aventure", "lib/combat")) {
             Path dir = p.dir.resolve(d);
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> s = Files.walk(dir)) {
@@ -126,7 +127,7 @@ public class CCompiler {
     /** sdcc -mz80 -S : erreurs "fichier:ligne: error n: texte" vers les messages du studio. */
     private boolean sdcc(String rel, Path asm, Path cwd) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>(List.of(settings.sdcc, "-mz80", "--reserve-regs-iy", "--opt-code-size", "-S",
-                "-I", "lib/c", "-I", "lib/gdk", "-I", "lib/aventure", "-I", "build", "-I", "src", "-o", asm.toAbsolutePath().toString()));
+                "-I", "lib/c", "-I", "lib/gdk", "-I", "lib/aventure", "-I", "lib/combat", "-I", "build", "-I", "src", "-o", asm.toAbsolutePath().toString()));
         for (String d : p.defines.split("[,\\s]+")) if (!d.isBlank()) cmd.add("-D" + d.trim());
         cmd.add(rel);
         Process proc;

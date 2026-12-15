@@ -128,7 +128,7 @@ public class YmImport {
         boolean useC = o.voixC;
 
         StringBuilder out = new StringBuilder();
-        out.append("; importe d'un fichier YM par GX Studio 0.13.0\n");
+        out.append("; importe d'un fichier YM par GX Studio 0.14.0\n");
         if (sourceName != null) out.append("; source : ").append(sourceName).append('\n');
         if (!s.title.isEmpty()) out.append("; titre : ").append(s.title).append('\n');
         if (!s.author.isEmpty()) out.append("; auteur : ").append(s.author).append('\n');

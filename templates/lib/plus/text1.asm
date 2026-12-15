@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/text1.asm - texte en mode 1 (40 colonnes) avec une police 8x8 d'un bit
 ; La police (ASCII 32-95) est en ROM, page PAGE_DATA, au label FONT.

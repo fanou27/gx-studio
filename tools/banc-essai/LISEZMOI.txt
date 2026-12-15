@@ -1,4 +1,4 @@
-Banc d'essai sans fenetre (GX Studio 0.13.0) - (c) 2026 ALONSO Stephane [Fanou]
+Banc d'essai sans fenetre (GX Studio 0.14.0) - (c) 2026 ALONSO Stephane [Fanou]
 ==========================================================================
 
 Joue un script sur l'emulateur integre du studio, sans ecran : manette,

@@ -281,6 +281,9 @@ public class ProjectFactory {
         // moteur d'aventure isometrique (0.12.0) : seulement pour les jeux d'enquete (lib/aventure)
         if (Files.isDirectory(lib.resolve("aventure")) && Files.isDirectory(templates.resolve("lib/aventure")))
             copyUtf8(templates.resolve("lib/aventure"), lib.resolve("aventure"));
+        // overscan et grands sprites (0.14.0) : seulement pour les projets qui en ont une copie (lib/combat)
+        if (Files.isDirectory(lib.resolve("combat")) && Files.isDirectory(templates.resolve("lib/combat")))
+            copyUtf8(templates.resolve("lib/combat"), lib.resolve("combat"));
     }
 
     /** copie telle quelle (octet pour octet : les sources du moteur d'aventure sont en UTF-8) */

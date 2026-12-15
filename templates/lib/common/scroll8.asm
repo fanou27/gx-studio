@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/scroll8.asm - defilement dans les 8 directions d'une carte plus
 ; grande que l'ecran (GX Studio) : CPC, CPC+, GX4000

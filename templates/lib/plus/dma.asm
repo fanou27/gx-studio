@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/dma.asm - son par le DMA de l'ASIC
 ; Chaque canal (0, 1, 2) lit en RAM une liste d'instructions de 16 bits et

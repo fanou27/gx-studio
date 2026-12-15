@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/scroll.asm - defilement horizontal d'une carte plus large que
 ; l'ecran (GX Studio) : CPC, CPC+, GX4000

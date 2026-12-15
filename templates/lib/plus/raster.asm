@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/raster.asm - interruptions raster chainees (PRI de l'ASIC)
 ;
@@ -15,6 +16,11 @@
 ;            n-1]. Sert a l'ecran partage : salle en mode 0 en haut, panneau
 ;            de texte en mode 1 en bas (le bloc peut etre en RAM, change par
 ;            le jeu a chaque salle). Le bloc doit etre en page 0 ou en RAM.
+;   type 6 : (0.14.0) appel d'une routine (donnee = son adresse, en page 0),
+;            une fois par image a cette ligne : par exemple lire les manettes
+;            a chaque image quand le programme principal est plus lent (jeu de
+;            combat). Elle peut modifier AF, BC, DE et HL (pas IX, IY, ni les
+;            registres AF', BC'..., utilises par le programme interrompu).
 ;            Exemple (ecran partage, mode 0 en haut, mode 1 de 144 a 199) :
 ;              ecran:  db 143
 ;                      db 5 : dw bloc_mode1 : db 199
@@ -94,6 +100,8 @@ irq_ink:
         ld (ASIC_PAL+RASTER_INK*2),de
         jp irq_ret
 irq_mode:                               ; type 5 : mode (Gate Array) puis n encres
+        dec a
+        jr nz,irq_call                  ; type 6
         ld a,b
         ld (ASIC_PRI),a
         ex de,hl                        ; HL = bloc
@@ -110,6 +118,13 @@ irq_mode:                               ; type 5 : mode (Gate Array) puis n encr
         ld de,ASIC_PAL
         ldir
         jp irq_ret
+irq_call:                               ; type 6 (0.14.0) : appel d'une routine
+        ld a,b
+        ld (ASIC_PRI),a
+        ex de,hl
+        ld de,irq_ret                   ; la routine revient dans irq_ret
+        push de
+        jp (hl)
 irq_end:
         ld a,(pri_arm)                 ; (mesuree au demarrage)
         ld (ASIC_PRI),a

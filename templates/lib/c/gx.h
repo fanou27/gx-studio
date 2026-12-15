@@ -1,3 +1,4 @@
+/* (c) 2026 ALONSO Stephane [Fanou] */
 /*============================================================================
  * lib/c/gx.h - bibliotheque GX Studio pour le C (SDCC) : CPC, CPC+, GX4000
  *

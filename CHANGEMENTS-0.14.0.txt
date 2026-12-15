@@ -1,0 +1,93 @@
+GX Studio 0.14.0 - ecran overscan et grands sprites (jeux de combat)
+===================================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : Kumite Tournament, un jeu de combat facon Mortal Kombat, a besoin
+d'un decor plein ecran (overscan, sans bordure) et de combattants de 64 x 104
+points et plus, anime a la manette. Les sprites materiels du Plus sont trop
+petits (16 de 16 x 16 points : il en faudrait plus de vingt par combattant).
+Le studio savait faire des cartouches de plusieurs pages, des sprites
+materiels, des rasters et du son DMA, mais ni l'overscan ni de grands
+sprites dessines par le Z80.
+
+NOUVEAU : images overscan (gen/Overscan.java, lib/combat/overscan.asm)
+  - assets/overscan/NOM.png : 192 x 272 points en mode 0 (ou 384 x 272, un
+    point sur deux est pris). PNG indexee de 16 couleurs au plus : les
+    numeros d'encre sont gardes tels quels ; sinon couleur la plus proche de
+    la palette de l'ecran.
+  - Ecran : R1 = 48, R2 = 50, R6 = 34, R7 = 35, R12 = &3C, R13 = &10. Il
+    commence en &C020 et continue en &0000 : lignes 0-167 dans &C000-&FFFF,
+    lignes 168-271 dans &0000-&3FFF. Les ecritures vont toujours en RAM, meme
+    sous les ROM de la cartouche : le programme reste en page 0, l'ASIC en
+    &4000, les variables en &8000-&BFFF.
+  - Une image occupe deux pages de cartouche, copies exactes des deux moities
+    de l'ecran (OVS_NOM = page du haut, +1 = page du bas, relatives a
+    COMBAT_PAGE). Le studio les range dans build/combat_pages.asm, a inclure
+    par main.asm apres avoir defini COMBAT_PAGE (premiere page libre).
+  - ovs_init (CRTC), ovs_show (image -> ecran, environ 9 images), ovs_clear,
+    table ovs_ligne (adresse des 272 lignes).
+
+NOUVEAU : grands sprites logiciels (gen/GrandSprite.java, lib/combat/grands_sprites.asm)
+  - assets/grands_sprites/NOM/*.png : une image par fichier, dans l'ordre
+    des noms ; encre 0 = transparent. Ancrage : milieu bas de l'image (entre
+    les pieds, au sol), ou ancre.txt (« x y ») dans le dossier.
+  - Compression « en traits » : par ligne, l'etendue (ce qu'il faudra
+    effacer) puis des suites d'octets pleins ; les octets a moitie
+    transparents ont leur masque. Les traits de plus de 127 octets sont
+    coupes. Format detaille dans GrandSprite.java.
+  - gen.asm : table GS_NOM (page relative, adresse, taille de chaque image),
+    GSF_NOM_IMAGE (numero d'une image, d'apres le nom du fichier sans le
+    numero d'ordre), GS_NOM_N, GS_NOM_MAX (plus grande image), GS_NOM_LMAX.
+  - Dessin (gs_render) : ligne par ligne, on recopie le decor propre sur ce
+    qui avait ete dessine (LDIR depuis la page du decor, dans la fenetre ROM
+    haute : le decor de l'octet d'ecran A est en A OR &C000), puis on dessine
+    la nouvelle image (LDIR pour les octets pleins, (decor AND masque) OR
+    points pour les autres). Pas besoin d'un second ecran ; le faisceau ne
+    peut montrer au pire qu'une ligne en cours.
+  - Deux emplacements (le 1 passe devant le 0). gs_set recopie l'image en
+    RAM (tampon GS_BUF par emplacement) sauf si c'est la meme qu'avant.
+  - API C (lib/combat/combat.h) : ovs_init, ovs_show, ovs_clear, gs_init,
+    gs_set(emplacement, GS_NOM, image, colonne, ligne), gs_hide, gs_render.
+  - lib/combat est copiee et mise a jour comme lib/aventure (seulement pour
+    les projets qui en ont une copie) ; ses .c eventuels sont compiles.
+
+NOUVEAU : rasters, type 6 (lib/plus/raster.asm)
+  - « db 6 : dw routine : db ligne_suivante » appelle une routine (en page 0)
+    a cette ligne, a chaque image. Sert par exemple a lire les manettes 50
+    fois par seconde quand le dessin prend plusieurs images (sinon un appui
+    court passe entre deux lectures). La routine peut modifier AF, BC, DE,
+    HL, pas IX, IY ni les registres AF', BC'... du programme interrompu.
+  - Rappel : le type 5 (mode et encres 0 a n-1) change plusieurs encres en
+    une seule interruption : deux fois moins d'interruptions pour un ciel
+    a deux encres.
+
+AUTRES
+  - Arbre du projet : dossiers « Images overscan » et « Grands sprites ».
+  - Aide : fiche « Ecran overscan et grands sprites » (PDF,
+    doc/Overscan_grands_sprites_GXStudio.pdf).
+  - Version 0.14.0 partout (a propos, LISEZMOI, INSTALLATION, banc d'essai,
+    en-tete des musiques importees d'un YM).
+
+TESTS
+  - Kumite Tournament etape 1 (monastere en overscan, ciel en 22 bandes de
+    rasters, Kenji 21 images) : affichage verifie au banc d'essai ; pas de
+    trace laissee par l'effacement en marchant, sautant, frappant.
+  - Cadence mesuree au banc d'essai (redessin complet, effacement compris) :
+    un combattant 18 a 20 images par seconde ; deux combattants 10 par
+    seconde (essai avec un second Kenji). Le jeu en vise 12,5 : l'etape 2
+    devra gagner du temps (voir LIMITES).
+  - Manettes lues par le raster de type 6 : un appui court (2 images) n'est
+    plus perdu.
+  - Regression : Meurtre au Louvre compile par la 0.14.0 donne une cartouche
+    identique a l'octet a celle de la 0.13.0. Modele shoot horizontal en C
+    cree, compile et joue (rasters modifies : rien de change).
+
+LIMITES (a traiter avec l'etape 2 de Kumite Tournament)
+  - Pas de decoupage aux bords de l'ecran : le jeu garde les sprites dedans.
+  - Pas d'image retournee (combattant tourne vers la gauche) : prevu par une
+    table de 256 octets a l'etape 2.
+  - Deux combattants : 10 images par seconde. Pistes : ne pas redessiner un
+    emplacement qui n'a pas change, n'effacer que ce que la nouvelle image
+    ne recouvre pas, code de dessin en RAM.
+  - Le programme en page 0 se remplit vite (14 Ko avec Kumite) : mettre le C
+    en page 1 (PAGE_DATA), comme Meurtre au Louvre.

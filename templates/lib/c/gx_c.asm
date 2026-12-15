@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/c/gx_c.asm - liaison entre le C (SDCC) et la bibliotheque GX Studio
 ;

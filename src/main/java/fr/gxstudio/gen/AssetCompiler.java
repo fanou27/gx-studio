@@ -55,6 +55,7 @@ public class AssetCompiler {
         scenes();
         animations();
         rasters();
+        combat(b, screen);
         Files.writeString(b.resolve("images.inc"), "; donnees incluses par le programme principal (images, tuiles, cartes)\n" + dataIncl, StandardCharsets.UTF_8);
         try (InputStream in = AssetCompiler.class.getResourceAsStream("/fr/gxstudio/font.bin")) {
             Files.write(b.resolve("font.bin"), in.readAllBytes());
@@ -526,10 +527,93 @@ public class AssetCompiler {
         }
     }
 
+    // ------------------------------------------------------------------ overscan et grands sprites (0.14.0)
+    /**
+     * assets/overscan/*.png (192 x 272) et assets/grands_sprites/NOM/*.png -> pages de cartouche.
+     * build/combat_pages.asm (a inclure par main.asm, apres avoir defini COMBAT_PAGE, la premiere
+     * page libre) contient les pages ; gen.asm les numeros de page (relatifs a COMBAT_PAGE) et
+     * les tables des images. Voir lib/combat et doc/Overscan_et_grands_sprites_GXStudio.pdf.
+     */
+    private void combat(Path b, Palette screen) throws IOException {
+        List<Path> ovs = p.list("overscan", "png");
+        Path gsDir = p.assets("grands_sprites");
+        List<Path> sets = new ArrayList<>();
+        if (Files.isDirectory(gsDir))
+            try (var s = Files.list(gsDir)) { s.filter(Files::isDirectory).sorted().forEach(sets::add); }
+        Path pagesFile = b.resolve("combat_pages.asm");
+        if (ovs.isEmpty() && sets.isEmpty()) { Files.deleteIfExists(pagesFile); return; }
+        StringBuilder pg = new StringBuilder("; genere par GX Studio (0.14.0) : pages des images overscan et des grands sprites\n"
+                + "; a inclure a la fin de main.asm ; COMBAT_PAGE = premiere page libre de la cartouche\n");
+        a("; ---- overscan et grands sprites (assets/overscan, assets/grands_sprites) ----");
+        a("; numeros de page relatifs a COMBAT_PAGE (defini par main.asm)");
+        int page = 0;
+        for (Path f : ovs) {
+            BufferedImage im = ImageIO.read(f.toFile());
+            String id = id(Project.baseName(f));
+            byte[][] d;
+            try { d = Overscan.pages(im, screen, p.target); }
+            catch (Exception e) { messages.add(f.getFileName() + " : " + e.getMessage()); continue; }
+            for (int k = 0; k < 2; k++) {
+                String fn = "ovs_" + id.toLowerCase(Locale.ROOT) + (k == 0 ? "_haut" : "_bas") + ".bin";
+                Files.write(b.resolve(fn), d[k]);
+                pg.append(String.format("        bank COMBAT_PAGE+%d%n        org #C000%n        incbin \"%s\"%n", page + k, fn));
+            }
+            a(String.format("OVS_%s equ %d               ; image overscan : page du haut (lignes 0-167), +1 : page du bas", id, page));
+            page += 2;
+        }
+        for (Path dir : sets) {
+            String id = id(dir.getFileName().toString());
+            int ax = -1, ay = -1;
+            Path anc = dir.resolve("ancre.txt");
+            if (Files.exists(anc)) {
+                String[] v = Files.readString(anc).trim().split("\\s+");
+                ax = Integer.parseInt(v[0]); ay = Integer.parseInt(v[1]);
+            }
+            List<Path> fr;
+            try (var s = Files.list(dir)) { fr = s.filter(x -> x.toString().toLowerCase(Locale.ROOT).endsWith(".png")).sorted().toList(); }
+            ByteArrayOutputStream cur = new ByteArrayOutputStream();
+            int curPage = page, total = 0, lmax = 0, hmax = 0, tmax = 0;
+            StringBuilder tab = new StringBuilder();
+            StringBuilder ids = new StringBuilder();
+            List<byte[]> pagesData = new ArrayList<>();
+            for (int i = 0; i < fr.size(); i++) {
+                Path f = fr.get(i);
+                GrandSprite.Image g;
+                try { g = GrandSprite.coder(ImageIO.read(f.toFile()), screen, p.target, ax, ay); }
+                catch (Exception e) { messages.add(dir.getFileName() + "/" + f.getFileName() + " : " + e.getMessage()); continue; }
+                if (cur.size() + g.data.length > 16384) { pagesData.add(cur.toByteArray()); cur = new ByteArrayOutputStream(); curPage++; }
+                tab.append(String.format(" db %d : dw #%04X,%d          ; %s%n", curPage, 0xC000 + cur.size(), g.data.length, f.getFileName()));
+                cur.writeBytes(g.data);
+                total += g.data.length;
+                tmax = Math.max(tmax, g.data.length);
+                lmax = Math.max(lmax, g.largeurMax);
+                hmax = Math.max(hmax, g.hauteur);
+                String nom = Project.baseName(f).replaceFirst("^\\d+[_-]", "");
+                ids.append(String.format("GSF_%s_%s equ %d%n", id, id(nom), i));
+            }
+            pagesData.add(cur.toByteArray());
+            for (int k = 0; k < pagesData.size(); k++) {
+                String fn = "gs_" + id.toLowerCase(Locale.ROOT) + "_" + k + ".bin";
+                Files.write(b.resolve(fn), pagesData.get(k));
+                pg.append(String.format("        bank COMBAT_PAGE+%d%n        org #C000%n        incbin \"%s\"%n", page + k, fn));
+            }
+            a(String.format("GS_%s:                     ; grand sprite : %d images, %d octets, %d pages ; page relative, adresse, taille",
+                    id, fr.size(), total, pagesData.size()));
+            asm.append(tab);
+            a(String.format("GS_%s_N equ %d", id, fr.size()));
+            a(String.format("GS_%s_LMAX equ %d             ; largeur maximale d'une ligne (octets)", id, lmax));
+            a(String.format("GS_%s_MAX equ %d              ; plus grande image (octets) : GS_BUF doit etre au moins egal", id, tmax));
+            asm.append(ids);
+            page += pagesData.size();
+        }
+        a("COMBAT_PAGES equ " + page + "              ; pages de cartouche utilisees a partir de COMBAT_PAGE");
+        Files.writeString(pagesFile, pg.toString(), StandardCharsets.UTF_8);
+    }
+
     /** Banque n (4..) -> valeur Gate Array qui la place en &4000. */
     public static int bankConfig(int n) { return 0xC4 + ((n - 4) / 4) * 8 + (n % 4); }
 
-    private static int nearest(int argb, Palette pal, int ncol, Target t) {
+    static int nearest(int argb, Palette pal, int ncol, Target t) {
         int rgb = ((argb >> 20) & 15) << 8 | ((argb >> 12) & 15) << 4 | ((argb >> 4) & 15);
         int best = 0, bd = Integer.MAX_VALUE;
         for (int i = 0; i < ncol; i++) {

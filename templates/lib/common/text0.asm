@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/text0.asm - texte en mode 0 (20 colonnes), police 8x8 d'un bit (FONT)
 ; Requis : FONT, line_addr, variable txt0_tbl (4 octets)

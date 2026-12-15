@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/sprites.asm - sprites materiels : "ombre" en RAM, recopie, images
 ; spr_tab : 16 x (X lo, X hi, Y lo, Y hi, zoom). X en pixels mode 2 (0-639)

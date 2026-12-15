@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/anim.asm - animations de sprites (GX Studio)
 ; Une animation (ANIM_NOM, generee) : nombre d'images, delai, mode, images.

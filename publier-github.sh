@@ -8,6 +8,8 @@
 #                                           (publier d'abord une version plus ancienne, depuis ses sources)
 #
 # Le depot de travail est ~/projets/gx-studio (clone au premier lancement ; GXDEPOT=... pour un autre).
+# Si ~/projets/gx-studio est deja un autre depot (sans lien avec GitHub), le script prend tout seul
+# ~/projets/gx-studio-depot. Il refuse un dossier de travail qui est (ou contient) celui des sources.
 # Le pack par defaut : dist/GXStudio-<version>-installateur.zip (pack/fabriquer-pack.sh le fabrique).
 # Relancer le script est sans danger : il ne cree que ce qui manque.
 set -euo pipefail
@@ -15,8 +17,20 @@ set -euo pipefail
 PROPRIO=fanou27
 DEPOT=gx-studio
 SOURCES="$(cd "${GXSOURCES:-$(dirname "$0")}" && pwd)"
-TRAVAIL="${GXDEPOT:-$HOME/projets/gx-studio}"
 stop() { echo; echo "ERREUR : $*" >&2; exit 1; }
+if [ -n "${GXDEPOT:-}" ]; then
+    TRAVAIL="$GXDEPOT"
+else
+    TRAVAIL="$HOME/projets/gx-studio"
+    if [ -d "$TRAVAIL/.git" ] && ! git -C "$TRAVAIL" remote get-url origin >/dev/null 2>&1; then
+        echo "Note : $TRAVAIL est un depot local sans lien avec GitHub : on n'y touche pas."
+        TRAVAIL="$HOME/projets/gx-studio-depot"
+    fi
+fi
+T="$(realpath -m "$TRAVAIL")"
+case "$SOURCES/" in "$T"/*) stop "le dossier de travail ($T) contient les sources ($SOURCES) : prenez-en un autre (GXDEPOT=...)." ;; esac
+case "$T/" in "$SOURCES"/*) stop "le dossier de travail ($T) est dans les sources ($SOURCES) : prenez-en un autre (GXDEPOT=...)." ;; esac
+TRAVAIL="$T"
 
 command -v git >/dev/null   || stop "git n'est pas installe (sudo apt install git)."
 command -v gh >/dev/null    || stop "gh n'est pas installe (sudo apt install gh)."
@@ -41,7 +55,7 @@ if git remote get-url origin >/dev/null 2>&1; then git remote set-url origin "$U
 else
     # dossier sans remote : ce n'est pas un clone de GitHub, on ne melange pas les historiques
     stop "$TRAVAIL est un depot Git sans remote 'origin' (ce n'est pas un clone de $PROPRIO/$DEPOT).
-       Relancez avec un dossier neuf :  GXDEPOT=~/projets/gx-studio-github $0 ${1:-}"
+       Relancez avec un dossier neuf :  GXDEPOT=~/projets/gx-studio-depot $0 ${1:-}"
 fi
 git config user.name  >/dev/null || git config user.name  "Stéphane ALONSO"
 git config user.email >/dev/null || git config user.email "fanou27@users.noreply.github.com"
@@ -85,7 +99,7 @@ git push -q origin --tags
 NOTES="$SOURCES/CHANGEMENTS-$VERSION.txt"
 FICHIERS=()
 [ -f "$PACK" ] && FICHIERS+=("$PACK") || echo "Attention : pack introuvable ($PACK) : Release sans fichier (pack/fabriquer-pack.sh le fabrique)."
-for f in "$SOURCES"/doc/Import_YM_Arkos_GXStudio.pdf; do [ -f "$f" ] && FICHIERS+=("$f"); done
+for f in "$SOURCES"/doc/Import_YM_Arkos_GXStudio.pdf "$SOURCES"/doc/Overscan_grands_sprites_GXStudio.pdf; do [ -f "$f" ] && FICHIERS+=("$f"); done
 if gh release view "$TAG" -R "$PROPRIO/$DEPOT" >/dev/null 2>&1; then
     echo "Release $TAG : mise a jour des fichiers"
     [ ${#FICHIERS[@]} -gt 0 ] && gh release upload "$TAG" "${FICHIERS[@]}" -R "$PROPRIO/$DEPOT" --clobber

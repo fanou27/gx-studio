@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/tiles.asm - decors en tuiles (GX Studio) : CPC, CPC+, GX4000
 ; Les tuiles (TILES_NOM) et les cartes (MAP_NOM) sont produites par l'editeur

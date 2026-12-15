@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/common/sound_sw.asm - lecteur de son logiciel (CPC classique)
 ; Il interprete EXACTEMENT les memes listes que le DMA des CPC+ :

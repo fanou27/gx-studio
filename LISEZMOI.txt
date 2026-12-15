@@ -1,4 +1,4 @@
-GX Studio 0.13.0 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
+GX Studio 0.14.0 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
 
@@ -29,6 +29,14 @@ En bref
   Les chemins de rasm et SDCC sont trouves tout seuls (outils/, pack/rasm,
   PATH) ; sinon : Outils > Reglages. Caprice32 n'est plus necessaire
   (construire-outils -c le construit si on veut comparer).
+
+Nouveau en 0.14.0 : ecran overscan et grands sprites (jeux de combat)
+  Detail : CHANGEMENTS-0.14.0.txt ; fiche doc/Overscan_grands_sprites_GXStudio.pdf.
+  assets/overscan/NOM.png (192 x 272 points, mode 0) : image plein ecran sans
+  bordure, rangee dans deux pages de la cartouche. assets/grands_sprites/NOM/
+  (une PNG par image) : grands personnages dessines par le Z80 sur ce decor,
+  effaces en relisant le decor dans la cartouche (lib/combat). Rasters :
+  nouveau type 6 (appel d'une routine a une ligne donnee).
 
 Nouveau en 0.13.0 : import des musiques YM (Arkos Tracker)
   Detail : CHANGEMENTS-0.13.0.txt ; fiche doc/Import_YM_Arkos_GXStudio.pdf.

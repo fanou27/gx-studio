@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/cpc/swsprites.asm - sprites logiciels en mode 0 (CPC classique)
 ; Un sprite (genere par le studio) : largeur (octets = 2 pixels), hauteur,

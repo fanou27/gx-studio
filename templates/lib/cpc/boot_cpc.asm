@@ -1,3 +1,4 @@
+; (c) 2026 ALONSO Stephane [Fanou]
 ;=============================================================================
 ; lib/cpc/boot_cpc.asm - demarrage d'un jeu CPC charge par RUN"NOM
 ; A placer au debut du code (le fichier binaire demarre ici).
