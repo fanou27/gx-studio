@@ -1,0 +1,53 @@
+GX Studio 0.14.2 - grands sprites dessines plus vite
+====================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : a deux combattants, Kumite Tournament etape 2 redessinait 8 a 10
+images par seconde, un peu lent. Le profil montrait la copie des images de
+la cartouche vers la RAM (9 %) et beaucoup d'acces aux variables dans la
+boucle de dessin.
+
+NOUVEAU : deux fenetres sur la cartouche (lib/combat/grands_sprites.asm)
+  - Pendant le dessin, le registre RMR2 de l'ASIC place la page du decor en
+    ROM basse a &4000 : le decor de l'octet d'ecran A est en
+    (A AND &3FFF) OR &4000. La ROM haute montre la page de l'image : les
+    traits sont lus directement dans la cartouche. Plus de copie en RAM, plus
+    de tampons GS_BUF.
+  - Les pages du decor doivent etre parmi les pages 0 a 7 de la cartouche :
+    le studio range les images overscan en premier (constante OVS_PAGES dans
+    gen.asm) ; le programme verifie : assert COMBAT_PAGE+OVS_PAGES<=8.
+  - La page 0 n'est plus en &0000 pendant le dessin : la boucle tourne en RAM
+    (GS_RAM, environ 2 Ko, recopiee par gs_init depuis le nouveau fichier
+    lib/combat/grands_sprites_ram.asm, a inclure dans la page visible en
+    &C000 au moment de gs_init, PAGE_DATA en general). Elle utilise IX et IY
+    et du code qui se modifie (page, image, colonne de chaque emplacement).
+  - Les interruptions passent en mode 2 : table de 257 octets en GS_IM2 x 256
+    et relais en (GS_IM2+1) x 257, qui remet la page 0 et les registres de
+    l'ASIC le temps du gestionnaire raster, puis la configuration du dessin.
+    Les lignes de code en RAM sont declarees au debogueur (gx: code-ram).
+  - Etendues dessinees : une seule table, 4 octets par ligne (colonne et
+    largeur de chaque emplacement), suivie avec IX.
+
+RASTERS : espacer les entrees de 3 lignes
+  - Le relais ajoute une quarantaine de cycles a chaque interruption pendant
+    le dessin : deux entrees a 2 lignes d'ecart peuvent rater la seconde
+    (une image sans ciel dans Kumite). Garder 3 lignes d'ecart, ou plus apres
+    une routine de type 6.
+
+AUTRES
+  - Kumite Tournament : caracteres des sprites materiels dessines en
+    assembleur (kt_glyphe, dans le projet), le ciel change pile a la bonne
+    ligne.
+
+TESTS
+  - Kumite Tournament etape 2 au banc d'essai, deux combattants qui bougent :
+    9 a 12 images redessinees par seconde (8 a 10 avec la 0.14.1). Matchs
+    complets joues contre l'ordinateur, ciel juste a chaque image.
+  - Jeu lance dans l'emulateur du studio avec le debogueur : aucun arret.
+  - Meurtre au Louvre compile par la 0.14.2 : cartouche identique a l'octet ;
+    modele shoot horizontal en C cree, compile.
+
+A FAIRE ENSUITE
+  - Encore sous les 12,5 images par seconde visees en plein combat. Le
+    profil : dessin des traits 20 %, gestion des lignes 30 %, interruptions
+    12 %, logique du jeu en C 14 %.

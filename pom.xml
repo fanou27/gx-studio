@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>fr.gxstudio</groupId>
   <artifactId>gxstudio</artifactId>
-  <version>0.14.1</version>
+  <version>0.14.2</version>
   <packaging>jar</packaging>
   <name>GX Studio</name>
   <properties>

@@ -1,6 +1,6 @@
 ;=============================================================================
 ; lib/combat/grands_sprites.asm - grands sprites logiciels sur ecran overscan
-; (GX Studio 0.14.1)   (c) 2026 ALONSO Stephane [Fanou]
+; (GX Studio 0.14.2)   (c) 2026 ALONSO Stephane [Fanou]
 ;
 ; Pour les personnages trop grands pour les sprites materiels (un combattant
 ; de 64 x 104 points en demanderait plus de vingt). Les images sont celles
@@ -11,36 +11,44 @@
 ; l'image i + GS_NOM_N.
 ;
 ; Principe, a chaque appel de gs_render, pour chaque ligne touchee, de haut
-; en bas :
-;   - on efface ce que l'emplacement avait dessine sur cette ligne en
-;     recopiant le decor propre, lu dans la cartouche : la fenetre ROM haute
-;     montre la page du decor, ou le decor de l'octet d'ecran A se trouve en
-;     A OR &C000 (voir overscan.asm) ; un simple LDIR suffit ;
-;   - on dessine la nouvelle ligne : octets pleins par LDIR, octets a moitie
-;     transparents par (decor AND masque) OR points.
-; Effacer puis redessiner ligne par ligne laisse tres peu de temps au
-; faisceau pour montrer un sprite a moitie efface : pas besoin d'un second
-; ecran (il n'y a pas la place en overscan). L'emplacement 1 passe devant
-; le 0.
+; en bas : on efface ce que l'emplacement avait dessine sur cette ligne en
+; recopiant le decor propre, lu dans la cartouche, puis on dessine la
+; nouvelle ligne (octets pleins par LDIR, octets a moitie transparents par
+; (decor AND masque) OR points). Effacer puis redessiner ligne par ligne
+; laisse tres peu de temps au faisceau pour montrer un sprite a moitie
+; efface : pas besoin d'un second ecran (pas la place en overscan). Un
+; emplacement qui n'a pas change n'est pas redessine, sauf la ou l'autre le
+; chevauche ; l'emplacement 1 passe devant le 0.
 ;
-; 0.14.1 : un emplacement dont l'image, la colonne et la ligne n'ont pas
-; change n'est pas redessine, sauf sur les lignes ou l'autre emplacement
-; (qui a change) le chevauche ; chaque image commence par la table de ses
-; lignes (faite par le studio) : on va droit a la ligne voulue.
+; 0.14.2 : deux fenetres sur la cartouche en meme temps, plus de copie.
+;   - Pendant le dessin, la ROM basse (registre RMR2 de l'ASIC) montre la
+;     page du decor en &4000-&7FFF : le decor de l'octet d'ecran A est en
+;     (A AND &3FFF) OR &4000. Les pages du decor doivent donc etre parmi les
+;     pages 0 a 7 de la cartouche (les images overscan passent en premier).
+;   - La ROM haute montre la page de l'image de chaque combattant : les
+;     traits sont lus directement dans la cartouche, sans copie en RAM.
+;   - La boucle de dessin tourne en RAM (GS_RAM : la page 0 n'est plus en
+;     &0000 pendant ce temps) ; les interruptions passent en mode 2 (table
+;     en GS_IM2 x 256, 257 octets) vers un relais en RAM qui remet la page 0
+;     et les registres de l'ASIC le temps du gestionnaire raster.
+; L'appelant garde le sprite dans l'ecran (aucun decoupage aux bords).
 ;
-; Les images sont recopiees en RAM par gs_set (la fenetre ROM ne peut pas
-; montrer a la fois l'image et le decor) ; si l'image ne change pas, la
-; copie est evitee. L'appelant garde le sprite dans l'ecran (aucun
-; decoupage aux bords).
-;
-; Requis : overscan.asm, les variables de lib/combat/variables.asm.
+; Requis : overscan.asm, les variables de lib/combat/variables.asm,
+;   GS_RAM (adresse en RAM pour la boucle de dessin, environ 1,5 Ko),
+;   GS_IM2 (octet haut de la table des interruptions : 257 octets en
+;   GS_IM2 x 256, relais en (GS_IM2+1) x 257, une trentaine d'octets).
+; La boucle utilise IX et IY (le C compile par GX Studio laisse IY libre et
+; les fonctions C de lib/combat sauvent IX).
 ; Le code est ecrit deux fois (macros GSM_..., k = 0 ou 1) : chaque
 ; emplacement a ses variables a des adresses fixes, plus rapides a lire
 ; qu'a travers IX.
 ;=============================================================================
 GS_NB           equ 2                   ; emplacements
+GS_RMR2_NORMAL  equ #B8                 ; page 0 en &0000, registres de l'ASIC en &4000
+GS_RMR2_DECOR   equ #A8                 ; + page : page de la ROM basse en &4000 (pas d'ASIC)
+GS_RELAIS_ADR   equ (GS_IM2+1)*257      ; adresse du relais des interruptions
 
-; ------------------------------------------------------------------ macros
+; ------------------------------------------------------------------ macros (ROM)
 macro GSM_SET k
         ld a,(gs_on{k})                 ; change si l'emplacement etait vide...
         xor 1
@@ -57,17 +65,17 @@ macro GSM_SET k
         ld (gs_fx{k}),a
         ld a,1
         ld (gs_chg{k}),a
-@fx:    ld a,(gs_key{k}+2)              ; meme image que dans le tampon ?
+@fx:    ld a,(gs_key{k}+2)              ; meme image qu'avant ?
         cp c
-        jr nz,@copie
+        jr nz,@autre
         ld de,(gs_key{k})
         ld a,l
         cp e
-        jr nz,@copie
+        jr nz,@autre
         ld a,h
         cp d
         jr z,@lue
-@copie: ld a,1
+@autre: ld a,1
         ld (gs_chg{k}),a
         ld (gs_key{k}),hl
         ld a,c
@@ -83,21 +91,22 @@ macro GSM_SET k
         ld a,(hl)                       ; page relative
         inc hl
         add a,COMBAT_PAGE
-        call ovs_rom
+        or #80
+        ld (gs_pg{k}),a                 ; (pret pour OUT vers &DF00)
         ld e,(hl)
         inc hl
         ld d,(hl)
+        ld (gs_im{k}),de                ; l'image, dans sa page (fenetre &C000)
+        call ovs_rom
+        ex de,hl
+        ld e,(hl)                       ; dy (signe)
         inc hl
-        ld c,(hl)
-        inc hl
-        ld b,(hl)
-        ex de,hl                        ; HL = image en ROM, BC = taille
-        ld de,gs_buf{k}
-        call gs_copie
-        call ovs_rom_back
-        ld a,(gs_buf{k}+1)              ; nl
+        ld a,(hl)                       ; nl
         ld (gs_nl{k}),a
-@lue:   ld a,(gs_buf{k})                ; haut = ancrage + dy (signe)
+        ld a,e
+        ld (gs_dy{k}),a
+        call ovs_rom_back
+@lue:   ld a,(gs_dy{k})                 ; haut = ancrage + dy
         ld hl,(gs_ay)
         ld e,a
         rla
@@ -136,171 +145,39 @@ macro GSM_BORNES k
 @fin:
 mend
 
-; ancienne etendue (ce qui est dessine sur la ligne gs_y) : gs_oc, gs_ow ; pour un emplacement
-; qui a change, sa nouvelle ligne : gs_lp, colonne gs_nc, largeur gs_nw (0 si rien), par les
-; compteurs prepares par GSM_PREP
-macro GSM_LIGNE k
-        ld hl,(gs_e{k})
-        ld a,(hl)
-        ld (gs_oc{k}),a
-        inc hl
-        ld a,(hl)
-        ld (gs_ow{k}),a
-        inc hl
-        ld (gs_e{k}),hl
+; pour un emplacement qui a change : lignes a sauter avant l'image, lignes de l'image a
+; dessiner, pointeur dans la table des lignes ; page, image et colonne ecrites dans la boucle
+; en RAM (code qui se modifie : lu plus vite qu'une variable)
+macro GSM_PREP k
+        ld a,(gs_pg{k})
+        ld (gsm_pl{k}+1),a
+        ld (gsm_pd{k}+1),a
+        ld hl,(gs_im{k})
+        ld (gsm_im{k}+1),hl
+        ld a,(gs_fx{k})
+        sub 128
+        ld (gsm_fx{k}+1),a
+        xor a
+        ld (gs_skip{k}),a
+        ld (gs_cnt{k}),a
         ld a,(gs_chg{k})
         or a
         jr z,@fin
-        ld a,(gs_skip{k})
-        or a
-        jr z,@d
-        dec a
-        ld (gs_skip{k}),a
-        jr @rien
-@d:     ld a,(gs_cnt{k})
-        or a
-        jr z,@rien
-        dec a
-        ld (gs_cnt{k}),a
-        ld hl,(gs_tp{k})                ; table des lignes de l'image
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        ld (gs_tp{k}),hl
-        ld hl,gs_buf{k}
-        add hl,de
-        ld (gs_lp{k}),hl
-        ld a,(hl)                       ; largeur
-        ld (gs_nw{k}),a
-        or a
-        jr z,@fin
-        inc hl
-        ld a,(gs_fx{k})
-        add a,(hl)                      ; + x0 (decale de 128)
-        sub 128
-        ld (gs_nc{k}),a
-        jr @fin
-@rien:  xor a
-        ld (gs_nw{k}),a
-@fin:
-mend
-
-; ligne gs_y d'un emplacement qui n'a pas change mais qu'il faut refaire (chevauche) : acces direct
-macro GSM_LIGNE_IDX k
-        xor a
-        ld (gs_nw{k}),a
         ld a,(gs_on{k})
         or a
         jr z,@fin
-        ld hl,(gs_y)
-        ld de,(gs_top{k})
+        ld hl,(gs_top{k})
+        ld de,(gs_ymin)
         or a
-        sbc hl,de                       ; indice de la ligne dans l'image
-        jr c,@fin
-        ld a,h
-        or a
-        jr nz,@fin
+        sbc hl,de                       ; haut - ymin (>= 0 : l'emplacement a change, ymin <= haut)
+        ld a,l
+        ld (gs_skip{k}),a
         ld a,(gs_nl{k})
-        cp l
-        jr c,@fin
-        jr z,@fin
-        add hl,hl
-        ld de,gs_buf{k}+2
-        add hl,de
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        ld hl,gs_buf{k}
-        add hl,de
-        ld (gs_lp{k}),hl
-        ld a,(hl)
-        ld (gs_nw{k}),a
-        or a
-        jr z,@fin
-        inc hl
-        ld a,(gs_fx{k})
-        add a,(hl)
-        sub 128
-        ld (gs_nc{k}),a
-@fin:
-mend
-
-; emplacement u inchange, c change : u est redessine sur cette ligne si c le chevauche
-macro GSM_FORCE c,u
-        ld a,(gs_ow{u})
-        or a
-        jr z,@fin
-        ld d,a
-        ld a,(gs_oc{u})
-        ld e,a
-        ld a,(gs_oc{c})
-        ld b,a
-        ld a,(gs_ow{c})
-        call gs_chev
-        jr c,@oui
-        ld a,(gs_nc{c})
-        ld b,a
-        ld a,(gs_nw{c})
-        call gs_chev
-        jr nc,@fin
-@oui:   ld a,1
-        ld (gs_act{u}),a
-        GSM_LIGNE_IDX {u}
-@fin:
-mend
-
-; efface l'ancienne etendue de la ligne (si l'emplacement est a refaire)
-macro GSM_EFFACE k
-        ld a,(gs_act{k})
-        or a
-        jr z,@fin
-        ld a,(gs_ow{k})
-        or a
-        jr z,@fin
-        ld c,a
-        ld hl,(gs_e{k})
-        dec hl
-        ld (hl),0
-        ld a,(gs_oc{k})
-        ld hl,(gs_lad)
-        add a,l
-        ld e,a
-        adc a,h
-        sub e
-        ld d,a                          ; DE = ecran
-        or #C0
-        ld h,a                          ; HL = decor (ecran OR &C000)
-        ld l,e
-        ld b,0
-        ldir
-@fin:
-mend
-
-; dessine la nouvelle ligne (si l'emplacement est a refaire)
-macro GSM_DESSINE k
-        ld a,(gs_act{k})
-        or a
-        jr z,@fin
-        ld a,(gs_nw{k})
-        or a
-        jr z,@fin
-        ld hl,(gs_e{k})                 ; etendue (a effacer la prochaine fois)
-        dec hl
-        ld (hl),a
-        dec hl
-        ld a,(gs_nc{k})
-        ld (hl),a
-        ld hl,(gs_lad)
-        add a,l
-        ld e,a
-        adc a,h
-        sub e
-        ld d,a                          ; DE = ecran
-        ld hl,(gs_lp{k})
+        ld (gs_cnt{k}),a
+        ld hl,(gs_im{k})
         inc hl
         inc hl
-        call gd_traits
+        ld (gs_tp{k}),hl
 @fin:
 mend
 
@@ -328,39 +205,202 @@ macro GSM_GARDE k
 @fin:
 mend
 
-; pointeur d'etendues sur la premiere ligne ; pour un emplacement qui a change : lignes a
-; sauter avant l'image, lignes de l'image a dessiner, pointeur dans la table des lignes
-macro GSM_PREP k
-        ld hl,(gs_ymin)
-        add hl,hl
-        ld de,gs_ext{k}
-        add hl,de
-        ld (gs_e{k}),hl
+; ------------------------------------------------------------------ macros (RAM)
+; IX -> etendues dessinees de la ligne : (ix+0) colonne et (ix+1) largeur de l'emplacement 0,
+; (ix+2), (ix+3) de l'emplacement 1.
+; Nouvelle ligne d'un emplacement qui a change : gs_lp, colonne gs_nc, largeur gs_nw (0 si rien)
+macro GSM_LIGNE k
         xor a
-        ld (gs_skip{k}),a
-        ld (gs_cnt{k}),a
+        ld (gs_nw{k}),a
         ld a,(gs_chg{k})
         or a
         jr z,@fin
-        ld a,(gs_on{k})
+        ld a,(gs_skip{k})
+        or a
+        jr z,@d
+        dec a
+        ld (gs_skip{k}),a
+        jr @fin
+@d:     ld a,(gs_cnt{k})
         or a
         jr z,@fin
-        ld hl,(gs_top{k})
-        ld de,(gs_ymin)
-        or a
-        sbc hl,de                       ; haut - ymin (>= 0 : l'emplacement a change, ymin <= haut)
-        ld a,l
-        ld (gs_skip{k}),a
-        ld a,(gs_nl{k})
+        dec a
         ld (gs_cnt{k}),a
-        ld hl,gs_buf{k}+2
+gsm_pl{k}:
+        ld a,0                          ; (page de l'image + &80, ecrite par GSM_PREP)
+        ld bc,ROMSEL
+        out (c),a
+        ld hl,(gs_tp{k})                ; table des lignes de l'image
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
         ld (gs_tp{k}),hl
+gsm_im{k}:
+        ld hl,0                         ; (adresse de l'image)
+        add hl,de
+        ld (gs_lp{k}),hl
+        ld a,(hl)                       ; largeur
+        or a
+        jr z,@fin
+        ld (gs_nw{k}),a
+        inc hl
+gsm_fx{k}:
+        ld a,0                          ; (colonne de l'ancrage - 128)
+        add a,(hl)                      ; + x0 (decale de 128)
+        ld (gs_nc{k}),a
 @fin:
 mend
 
-; ------------------------------------------------------------------ routines
-; gs_init : emplacements vides, etendues a zero
+; ligne en cours d'un emplacement qui n'a pas change mais qu'il faut refaire (chevauche)
+macro GSM_LIGNE_IDX k
+        xor a
+        ld (gs_nw{k}),a
+        ld a,(gs_on{k})
+        or a
+        jr z,@fin
+        push iy                         ; ligne de l'ecran : IY pointe deja sur la suivante
+        pop hl
+        ld de,#10000-gs_lignes-2
+        add hl,de
+        srl h
+        rr l
+        ld de,(gs_top{k})
+        or a
+        sbc hl,de                       ; indice de la ligne dans l'image
+        jr c,@fin
+        ld a,h
+        or a
+        jr nz,@fin
+        ld a,(gs_nl{k})
+        cp l
+        jr c,@fin
+        jr z,@fin
+        ld a,(gs_pg{k})
+        ld bc,ROMSEL
+        out (c),a
+        add hl,hl
+        ld de,(gs_im{k})
+        add hl,de
+        inc hl
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld hl,(gs_im{k})
+        add hl,de
+        ld (gs_lp{k}),hl
+        ld a,(hl)
+        or a
+        jr z,@fin
+        ld (gs_nw{k}),a
+        inc hl
+        ld a,(gs_fx{k})
+        add a,(hl)
+        sub 128
+        ld (gs_nc{k}),a
+@fin:
+mend
+
+; emplacement u inchange, c change : u est redessine sur cette ligne si c le chevauche
+macro GSM_FORCE c,u
+        ld a,(ix+2*{u}+1)
+        or a
+        jr z,@fin
+        ld d,a
+        ld e,(ix+2*{u})
+        ld b,(ix+2*{c})
+        ld a,(ix+2*{c}+1)
+        call gs_chev
+        jr c,@oui
+        ld a,(gs_nc{c})
+        ld b,a
+        ld a,(gs_nw{c})
+        call gs_chev
+        jr nc,@fin
+@oui:   ld a,1
+        ld (gs_act{u}),a
+        GSM_LIGNE_IDX {u}
+@fin:
+mend
+
+; efface l'ancienne etendue de la ligne (si l'emplacement est a refaire)
+macro GSM_EFFACE k
+        ld a,(gs_act{k})
+        or a
+        jr z,@fin
+        ld a,(ix+2*{k}+1)
+        or a
+        jr z,@fin
+        ld c,a
+        ld (ix+2*{k}+1),0
+        ld a,(ix+2*{k})
+        ld hl,(gs_lad)
+        add a,l
+        ld e,a
+        adc a,h
+        sub e
+        ld d,a                          ; DE = ecran
+        and #3F
+        or #40
+        ld h,a                          ; HL = decor (fenetre de la ROM basse en &4000)
+        ld l,e
+        ld b,0
+        ldir
+@fin:
+mend
+
+; dessine la nouvelle ligne (si l'emplacement est a refaire)
+macro GSM_DESSINE k
+        ld a,(gs_act{k})
+        or a
+        jr z,@fin
+        ld a,(gs_nw{k})
+        or a
+        jr z,@fin
+        ld (ix+2*{k}+1),a               ; etendue (a effacer la prochaine fois)
+        ld a,(gs_nc{k})
+        ld (ix+2*{k}),a
+        ld hl,(gs_lad)
+        add a,l
+        ld e,a
+        adc a,h
+        sub e
+        ld d,a                          ; DE = ecran
+gsm_pd{k}:
+        ld a,0                          ; (page de l'image)
+        ld bc,ROMSEL
+        out (c),a
+        ld hl,(gs_lp{k})
+        inc hl
+        inc hl
+        call gd_traits
+@fin:
+mend
+
+; ------------------------------------------------------------------ routines (ROM)
+; gs_init : emplacements vides, etendues a zero ; boucle de dessin en RAM, interruptions en mode 2
 gs_init:
+        di
+        ld hl,gsr_rom                   ; la boucle de dessin en RAM
+        ld de,GS_RAM
+        ld bc,gsr_fin-GS_RAM
+        ldir
+        ld hl,GS_IM2*256                ; table des interruptions : 257 fois l'octet du relais
+        ld (hl),GS_IM2+1
+        ld de,GS_IM2*256+1
+        ld bc,256
+        ldir
+        ld hl,gs_relais_rom             ; le relais
+        ld de,GS_RELAIS_ADR
+        ld bc,gs_relais_fin-GS_RELAIS_ADR
+        ldir
+        ld a,GS_RMR2_NORMAL
+        ld (gs_rmr2),a
+        ld a,GS_IM2
+        ld i,a
+        im 2
+        ei
         xor a
         ld (gs_on0),a
         ld (gs_on1),a
@@ -376,10 +416,10 @@ gs_init:
         ld (gs_top0),hl
         ld (gs_top1),hl
         dec a
-        ld (gs_key0+2),a                ; aucune image en tampon
+        ld (gs_key0+2),a                ; aucune image
         ld (gs_key1+2),a
-        ld hl,gs_ext0                   ; etendues : 2 x 272 x 2 octets a zero
-        ld de,gs_ext0+1
+        ld hl,gs_ext                    ; etendues : 272 x 4 octets a zero
+        ld de,gs_ext+1
         ld bc,OVS_LIGNES*4-1
         ld (hl),0
         ldir
@@ -413,43 +453,6 @@ gh_1:   ld a,(gs_on1)
         ld (gs_on1),a
         ret
 
-; gs_copie : BC octets (BC > 0) de HL vers DE, par LDI deroules (16 T par octet au lieu de 21)
-gs_copie:
-        ld a,c
-        and 15
-        jr z,gc_b
-        push bc
-        ld c,a
-        ld b,0
-        ldir                            ; le reste de la division par 16
-        pop bc
-        ld a,c
-        and #F0
-        ld c,a
-        or b
-        ret z
-gc_b:   repeat 16
-        ldi
-        rend
-        jp pe,gc_b
-        ret
-
-; gs_chev : chevauchement de [E, E+D) et [B, B+A) -> retenue si oui
-gs_chev:
-        or a
-        ret z                           ; largeur nulle : non (retenue a 0)
-        add a,b                         ; A = fin du second
-        dec a
-        cp e                            ; fin2 - 1 < E : non
-        ccf
-        ret nc
-        ld a,e
-        add a,d
-        dec a                           ; fin du premier - 1
-        cp b                            ; < B : non
-        ccf
-        ret
-
 ; gs_render : efface les anciennes images et dessine les nouvelles
 gs_render:
         ld a,(gs_chg0)
@@ -471,12 +474,19 @@ gs_render:
         ld (gs_n),hl
         GSM_PREP 0
         GSM_PREP 1
-        ld hl,(gs_ymin)                 ; premiere ligne : son adresse, sa page de decor
-        ld (gs_y),hl
+        ld hl,(gs_ymin)                 ; premiere ligne : son adresse (IY), ses etendues (IX)
         add hl,hl
-        ld de,ovs_ligne
+        push hl
+        ld de,gs_lignes                 ; (la copie en RAM : la page 0 n'est plus en &0000)
         add hl,de
-        ld (gs_lptr),hl
+        push hl
+        pop iy
+        pop hl
+        add hl,hl
+        ld de,gs_ext
+        add hl,de
+        push hl
+        pop ix
         ld hl,(gs_ymin)
         ld de,OVS_LIGNE_BAS
         or a
@@ -492,56 +502,12 @@ gr_haut:
         sub l
         ld c,a
         ld a,b
-gr_p:   push bc
-        call ovs_rom
-        pop bc
+gr_p:   ld b,a
         ld a,c
         ld (gs_bas),a
-gr_ligne:
-        ld hl,(gs_lptr)                 ; adresse de la ligne
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        ld (gs_lptr),hl
-        ld (gs_lad),de
-        GSM_LIGNE 0
-        GSM_LIGNE 1
-        ld a,(gs_chg0)                  ; a refaire : ce qui a change...
-        ld (gs_act0),a
-        ld b,a
-        ld a,(gs_chg1)
-        ld (gs_act1),a
-        cp b
-        jp z,gr_ok
-        or a                            ; ...et l'autre s'il est chevauche
-        jp z,gr_f01
-        GSM_FORCE 1,0
-        jp gr_ok
-gr_f01: GSM_FORCE 0,1
-gr_ok:  GSM_EFFACE 0
-        GSM_EFFACE 1
-        GSM_DESSINE 0
-        GSM_DESSINE 1
-        ld a,(gs_bas)                   ; passage dans la moitie basse : page du bas
-        or a
-        jr z,gr_suite
-        dec a
-        ld (gs_bas),a
-        jr nz,gr_suite
-        ld a,(ovs_page)
-        inc a
-        call ovs_rom
-gr_suite:
-        ld hl,(gs_y)
-        inc hl
-        ld (gs_y),hl
-        ld hl,(gs_n)
-        dec hl
-        ld (gs_n),hl
-        ld a,h
-        or l
-        jp nz,gr_ligne
+        ld a,b
+        or GS_RMR2_DECOR                ; la page du decor en &4000 (ROM basse)
+        call gr_ram                     ; (la boucle en RAM change la ROM basse et la remet)
 gr_fini:
         GSM_GARDE 0
         GSM_GARDE 1
@@ -572,38 +538,3 @@ gb_1:   pop hl                          ; HL = fin
         ld (gs_ymax),hl
         ret
 
-; gd_traits : HL -> traits d'une ligne, DE = ecran du premier octet
-gd_traits:
-gt_l:   ld a,(hl)                       ; saut (255 = fin de la ligne)
-        inc hl
-        inc a
-        ret z
-        dec a
-        add a,e
-        ld e,a
-        jr nc,gt_n
-        inc d
-gt_n:   ld a,(hl)                       ; bit 7 : octet a moitie transparent ; n
-        inc hl
-        add a,a
-        jr nc,gt_f
-        ex af,af'
-        ld a,d                          ; (decor AND masque) OR points
-        or #C0
-        ld b,a
-        ld c,e
-        ld a,(bc)
-        and (hl)
-        inc hl
-        or (hl)
-        inc hl
-        ld (de),a
-        inc de
-        ex af,af'
-gt_f:   rrca                            ; A = octets pleins
-        or a
-        jr z,gt_l
-        ld c,a
-        ld b,0
-        ldir
-        jr gt_l

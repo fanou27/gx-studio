@@ -1,4 +1,4 @@
-GX Studio 0.14.1 - INSTALLATION (Linux et Windows)
+GX Studio 0.14.2 - INSTALLATION (Linux et Windows)
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
 

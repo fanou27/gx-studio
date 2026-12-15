@@ -617,6 +617,7 @@ public class AssetCompiler {
             page += pagesData.size();
         }
         a("COMBAT_PAGES equ " + page + "              ; pages de cartouche utilisees a partir de COMBAT_PAGE");
+        a("OVS_PAGES equ " + 2 * ovs.size() + "                 ; dont les images overscan, en premier (0.14.2 : pages 0 a 7)");
         Files.writeString(pagesFile, pg.toString(), StandardCharsets.UTF_8);
     }
 

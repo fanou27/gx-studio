@@ -1801,7 +1801,7 @@ public class StudioApp extends Application {
         Alert aboutAlert = new Alert(Alert.AlertType.INFORMATION);
         aboutAlert.initOwner(stage);
         aboutAlert.setTitle("À propos de GX Studio");
-        aboutAlert.setHeaderText("GX Studio 0.14.1 - Environnement de Développement CPC / CPC+ / GX4000");
+        aboutAlert.setHeaderText("GX Studio 0.14.2 - Environnement de Développement CPC / CPC+ / GX4000");
         ImageView logoView = new ImageView();
         try {
             logoView.setImage(new Image(getClass().getResourceAsStream("/fr/gxstudio/logo.jpeg")));
