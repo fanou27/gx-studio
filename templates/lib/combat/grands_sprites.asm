@@ -1,6 +1,6 @@
 ;=============================================================================
 ; lib/combat/grands_sprites.asm - grands sprites logiciels sur ecran overscan
-; (GX Studio 0.14.2)   (c) 2026 ALONSO Stephane [Fanou]
+; (GX Studio 0.14.3)   (c) 2026 ALONSO Stephane [Fanou]
 ;
 ; Pour les personnages trop grands pour les sprites materiels (un combattant
 ; de 64 x 104 points en demanderait plus de vingt). Les images sont celles
@@ -31,6 +31,13 @@
 ;     &0000 pendant ce temps) ; les interruptions passent en mode 2 (table
 ;     en GS_IM2 x 256, 257 octets) vers un relais en RAM qui remet la page 0
 ;     et les registres de l'ASIC le temps du gestionnaire raster.
+; 0.14.3 : image retournee a l'execution. Le numero d'image + GS_MIROIR (&80)
+;     dessine l'image tournee vers la gauche, sans la ranger une seconde fois dans
+;     la cartouche (miroir.txt n'est plus utile) : les octets sont ecrits de droite
+;     a gauche, chacun passe par une table qui echange ses deux points
+;     (GS_MIRT, 256 octets en RAM, a la fin de la zone GS_RAM). L'octet x d'une
+;     ligne (par rapport a l'ancrage) va en -x-1 : l'image retournee est celle
+;     qu'on obtient en retournant le PNG si l'ancrage est au milieu.
 ; L'appelant garde le sprite dans l'ecran (aucun decoupage aux bords).
 ;
 ; Requis : overscan.asm, les variables de lib/combat/variables.asm,
@@ -47,6 +54,9 @@ GS_NB           equ 2                   ; emplacements
 GS_RMR2_NORMAL  equ #B8                 ; page 0 en &0000, registres de l'ASIC en &4000
 GS_RMR2_DECOR   equ #A8                 ; + page : page de la ROM basse en &4000 (pas d'ASIC)
 GS_RELAIS_ADR   equ (GS_IM2+1)*257      ; adresse du relais des interruptions
+GS_MIROIR       equ #80                 ; (0.14.3) + numero d'image : image retournee
+GS_MIRT         equ (GS_RAM+#800-256)/256*256   ; table d'echange des deux points d'un octet
+GS_MBLK         equ 51                  ; octets pleins d'un trait au plus (dessin retourne)
 
 ; ------------------------------------------------------------------ macros (ROM)
 macro GSM_SET k
@@ -80,6 +90,10 @@ macro GSM_SET k
         ld (gs_key{k}),hl
         ld a,c
         ld (gs_key{k}+2),a
+        ld a,c                          ; (0.14.3) bit 7 : retournee
+        and GS_MIROIR
+        ld (gs_mir{k}),a
+        res 7,c
         ld b,0                          ; HL += 5 x image
         ld e,c
         ld d,b
@@ -157,6 +171,24 @@ macro GSM_PREP k
         ld a,(gs_fx{k})
         sub 128
         ld (gsm_fx{k}+1),a
+        ld a,(gs_mir{k})                ; (0.14.3) colonne de la ligne a l'endroit ou retournee
+        or a
+        ld hl,gd_traits
+        ld bc,#0086                     ; add a,(hl) ; nop
+        ld de,0                         ; nop : nop
+        jr z,@m
+        ld hl,gd_mtraits
+        ld bc,#9096                     ; sub (hl) ; sub b
+        ld de,#3D80                     ; add a,b : dec a
+@m:     ld (gsm_ca{k}+1),hl
+        ld a,c
+        ld (gsm_o1{k}),a
+        ld (gsm_p1{k}),a
+        ld a,b
+        ld (gsm_o2{k}),a
+        ld (gsm_p2{k}),a
+        ld (gsm_o3{k}),de
+        ld (gsm_p3{k}),de
         xor a
         ld (gs_skip{k}),a
         ld (gs_cnt{k}),a
@@ -244,11 +276,19 @@ gsm_im{k}:
         or a
         jr z,@fin
         ld (gs_nw{k}),a
+        ld b,a
         inc hl
 gsm_fx{k}:
         ld a,0                          ; (colonne de l'ancrage - 128)
-        add a,(hl)                      ; + x0 (decale de 128)
+gsm_o1{k}:
+        add a,(hl)                      ; + x0 (decale de 128) ; retournee : - x0...
+gsm_o2{k}:
+        nop                             ; ... - largeur
         ld (gs_nc{k}),a
+gsm_o3{k}:
+        nop                             ; retournee : + largeur - 1 (on dessine de droite a gauche)
+        nop
+        ld (gs_nd{k}),a
 @fin:
 mend
 
@@ -294,11 +334,19 @@ macro GSM_LIGNE_IDX k
         or a
         jr z,@fin
         ld (gs_nw{k}),a
+        ld b,a
         inc hl
         ld a,(gs_fx{k})
+gsm_p1{k}:
         add a,(hl)
         sub 128
+gsm_p2{k}:
+        nop
         ld (gs_nc{k}),a
+gsm_p3{k}:
+        nop
+        nop
+        ld (gs_nd{k}),a
 @fin:
 mend
 
@@ -361,6 +409,7 @@ macro GSM_DESSINE k
         ld (ix+2*{k}+1),a               ; etendue (a effacer la prochaine fois)
         ld a,(gs_nc{k})
         ld (ix+2*{k}),a
+        ld a,(gs_nd{k})                 ; (0.14.3) premier octet dessine
         ld hl,(gs_lad)
         add a,l
         ld e,a
@@ -374,7 +423,8 @@ gsm_pd{k}:
         ld hl,(gs_lp{k})
         inc hl
         inc hl
-        call gd_traits
+gsm_ca{k}:
+        call gd_traits                  ; (gd_mtraits si retournee)
 @fin:
 mend
 
@@ -391,6 +441,18 @@ gs_init:
         ld de,GS_IM2*256+1
         ld bc,256
         ldir
+        ld hl,GS_MIRT                   ; (0.14.3) table : les deux points de l'octet echanges
+gi_mir: ld a,l
+        and #AA
+        rrca
+        ld b,a
+        ld a,l
+        and #55
+        rlca
+        or b
+        ld (hl),a
+        inc l
+        jr nz,gi_mir
         ld hl,gs_relais_rom             ; le relais
         ld de,GS_RELAIS_ADR
         ld bc,gs_relais_fin-GS_RELAIS_ADR

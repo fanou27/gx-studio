@@ -1,6 +1,6 @@
 ;=============================================================================
 ; lib/combat/variables.asm - variables de l'overscan et des grands sprites
-; (GX Studio 0.14.2)   (c) 2026 ALONSO Stephane [Fanou]
+; (GX Studio 0.14.3)   (c) 2026 ALONSO Stephane [Fanou]
 ; A inclure dans la liste des variables de main.asm (macro VAR), en RAM
 ; &8000-&BFFF. Depuis la 0.14.2, les images ne sont plus recopiees en RAM.
 ; Le programme reserve aussi GS_RAM (boucle de dessin, environ 1,5 Ko) et la
@@ -25,6 +25,8 @@
  VAR gs_lp0,2                    ; (gs_render) donnees de la ligne
  VAR gs_nc0,1                    ; (gs_render) nouvelle etendue
  VAR gs_nw0,1
+ VAR gs_nd0,1                    ; (gs_render, 0.14.3) premier octet dessine (dernier si retournee)
+ VAR gs_mir0,1                   ; (0.14.3) GS_MIROIR : image retournee
  VAR gs_skip0,1                  ; (gs_render) lignes a sauter, a dessiner
  VAR gs_cnt0,1
  VAR gs_tp0,2
@@ -43,6 +45,8 @@
  VAR gs_lp1,2                    ; (gs_render) donnees de la ligne
  VAR gs_nc1,1                    ; (gs_render) nouvelle etendue
  VAR gs_nw1,1
+ VAR gs_nd1,1                    ; (gs_render, 0.14.3) premier octet dessine (dernier si retournee)
+ VAR gs_mir1,1                   ; (0.14.3) GS_MIROIR : image retournee
  VAR gs_skip1,1                  ; (gs_render) lignes a sauter, a dessiner
  VAR gs_cnt1,1
  VAR gs_tp1,2

@@ -1,0 +1,50 @@
+GX Studio 0.14.3 - grands sprites retournes au dessin
+=====================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : Kumite Tournament etape 4 passe a quatre combattants de 37 images.
+Avec les images retournees rangees dans la cartouche (miroir.txt, 0.14.1),
+deux combattants prenaient deja 15 pages : quatre n'auraient pas tenu dans
+les 32 pages (512 Ko) avec le decor, l'ecran titre et le programme.
+
+NOUVEAU : GS_MIROIR (lib/combat/grands_sprites.asm, combat.h)
+  - Numero d'image + GS_MIROIR (&80) dans gs_set : l'image est dessinee
+    retournee (tournee vers la gauche), sans etre rangee une seconde fois.
+    miroir.txt n'est plus utile (il marche toujours) ; un grand sprite prend
+    deux fois moins de place. Kumite : 19 pages pour 2 combattants avant,
+    12 pages en 0.14.3, 20 pages pour les 4.
+  - Comment : les octets d'une ligne sont ecrits de droite a gauche, chacun
+    passe par une table de 256 octets qui echange ses deux points (GS_MIRT,
+    a la fin de la zone GS_RAM, calculee par gs_init) ; les octets pleins
+    passent par un bloc deroule (51 octets pleins de suite au plus par trait :
+    le studio refuse une image qui depasse). L'octet x d'une ligne (par rapport
+    a l'ancrage) va en -x-1 : c'est l'image retournee autour de l'ancrage.
+  - Le choix se fait une fois par image et par emplacement (code qui se
+    modifie dans la boucle en RAM) : rien ne change pour une image a l'endroit.
+  - Cout : un combattant retourne se dessine un peu plus lentement (environ
+    5 % de cadence en moins dans Kumite).
+  - gs_render est inchange pour l'appelant ; variables gs_nd0/1 et gs_mir0/1
+    ajoutees dans lib/combat/variables.asm (a recopier dans un projet qui a
+    sa propre copie de lib/combat : Projet > Mettre a jour la bibliotheque).
+
+DOCUMENTATION
+  - Fiche « Overscan et grands sprites » (doc/Overscan_grands_sprites_GXStudio.pdf)
+    mise a jour : GS_MIROIR, place en memoire, mesures.
+
+ESSAIS (sans changement du studio, faits pendant l'etape 4 de Kumite)
+  - Dessin « en un seul passage » (effacer l'ancienne ligne et dessiner la
+    nouvelle d'un coup) : mesure plus lent (lignes courtes, 6 octets environ),
+    non garde.
+  - Astuce pour un gros programme en C : la boucle de dessin (grands_sprites_ram.asm),
+    qui ne sert qu'a gs_init, peut aller dans une page a part : il suffit
+    qu'elle soit visible en &C000 pendant gs_init (voir kt_gs_init dans Kumite).
+    Une zone de code placee apres des donnees en page 0 se declare au debogueur
+    par « ; gx: code-ram debut taille » (marche aussi hors de la RAM).
+
+TESTS
+  - Kumite Tournament etape 4 (4 combattants, titre, choix, 1 et 2 joueurs)
+    au banc d'essai : coups speciaux des quatre ecoles, combattants qui se
+    croisent (pas du vent de Tao), matchs complets contre l'ordinateur ;
+    lance dans l'emulateur du studio avec le debogueur : aucun arret.
+  - Meurtre au Louvre compile par la 0.14.3 : cartouche identique a l'octet ;
+    modele shoot horizontal en C cree, compile.

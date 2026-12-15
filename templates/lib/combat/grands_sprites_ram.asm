@@ -1,6 +1,6 @@
 ;=============================================================================
 ; lib/combat/grands_sprites_ram.asm - la boucle de dessin des grands sprites et
-; le relais des interruptions, recopies en RAM par gs_init (GX Studio 0.14.2)
+; le relais des interruptions, recopies en RAM par gs_init (GX Studio 0.14.3)
 ; (c) 2026 ALONSO Stephane [Fanou]
 ; A inclure dans une page de la cartouche visible en &C000 quand gs_init est
 ; appele (en general PAGE_DATA, ou est le C), ou en page 0. Les macros GSM_...
@@ -107,6 +107,72 @@ gt_f:   rrca                            ; A = octets pleins
         ldir
         jr gt_l
 
+; (0.14.3) gd_mtraits : comme gd_traits, retournee : DE = ecran du DERNIER octet de la ligne,
+; on ecrit de droite a gauche et chaque octet passe par GS_MIRT (points echanges)
+gd_mtraits:
+gm_l:   ld a,(hl)                       ; saut (255 = fin de la ligne)
+        inc hl
+        inc a
+        ret z
+        dec a
+        jr z,gm_n
+        ld c,a                          ; DE -= saut
+        ld a,e
+        sub c
+        ld e,a
+        jr nc,gm_n
+        dec d
+gm_n:   ld a,(hl)
+        inc hl
+        add a,a
+        jr nc,gm_f
+        ex af,af'
+        ld b,GS_MIRT/256                ; masque et points retournes
+        ld c,(hl)
+        ld a,(bc)
+        ld (gm_m+1),a
+        inc hl
+        ld c,(hl)
+        ld a,(bc)
+        ld (gm_p+1),a
+        inc hl
+        ld a,d                          ; (decor AND masque) OR points
+        and #3F
+        or #40
+        ld b,a
+        ld c,e
+        ld a,(bc)
+gm_m:   and 0
+gm_p:   or 0
+        ld (de),a
+        dec de
+        ex af,af'
+gm_f:   rrca                            ; A = octets pleins (GS_MBLK au plus)
+        or a
+        jr z,gm_l
+        ld c,a                          ; saut dans le bloc deroule : gm_bfin - 5 x A
+        add a,a
+        add a,a
+        add a,c
+        ld c,a
+        ld a,gm_bfin&255
+        sub c
+        ld (gm_jp+1),a
+        ld a,gm_bfin/256
+        sbc a,0
+        ld (gm_jp+2),a
+        ld b,GS_MIRT/256
+gm_jp:  jp 0
+        repeat GS_MBLK
+        ld c,(hl)
+        inc hl
+        ld a,(bc)
+        ld (de),a
+        dec de
+        rend
+gm_bfin:
+        jp gm_l
+
 ; gs_chev : chevauchement de [E, E+D) et [B, B+A) -> retenue si oui
 gs_chev:
         or a
@@ -138,6 +204,7 @@ gsl_ra=gsl_ra+1
 gsl_r=gsl_r+1
         rend
 gsr_fin:
+        assert gsr_fin<=GS_MIRT         ; la boucle de dessin deborde sur la table GS_MIRT (fin de GS_RAM)
         org $
 
 ; relais des interruptions (mode 2) : la page 0 et l'ASIC le temps du gestionnaire raster,

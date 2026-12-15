@@ -1,6 +1,6 @@
 ;=============================================================================
 ; lib/combat/combat_c.asm - liaison C <-> overscan et grands sprites
-; (GX Studio 0.14.0)   (c) 2026 ALONSO Stephane [Fanou]
+; (GX Studio 0.14.3)   (c) 2026 ALONSO Stephane [Fanou]
 ; Convention de lib/c/gx_c.asm (__sdcccall(0) : parametres sur la pile).
 ;=============================================================================
 _ovs_init:

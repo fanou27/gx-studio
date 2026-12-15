@@ -122,6 +122,8 @@ public final class GrandSprite {
                     o.write(points(g[b], d[b]));
                     n++; b++;
                 }
+                if (n > 51)                      // 0.14.3 : bloc déroulé du dessin retourné (GS_MBLK)
+                    throw new IllegalArgumentException("trait de plus de 51 octets pleins (102 points) sur une ligne : couper l'image");
                 byte[] all = o.toByteArray();    // écrit n dans l'octet réservé
                 all[nPos] = (byte) (flag | n);
                 o.reset();

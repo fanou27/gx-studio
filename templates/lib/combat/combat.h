@@ -1,5 +1,5 @@
 /*============================================================================
- * lib/combat/combat.h - overscan et grands sprites (GX Studio 0.14.0)
+ * lib/combat/combat.h - overscan et grands sprites (GX Studio 0.14.3)
  * (c) 2026 ALONSO Stéphane [Fanou]
  *
  * Écran overscan : 192 x 272 points en mode 0, sans bordure (overscan.asm).
@@ -9,6 +9,8 @@
  * Données générées (build/gen.h) : OVS_NOM (image overscan), GS_NOM (table
  * des images), GSF_NOM_IMAGE (numéro d'une image), GS_NOM_N. Avec miroir.txt
  * dans le dossier des images (0.14.1), l'image i retournée est i + GS_NOM_N.
+ * 0.14.3 : GS_MIROIR + numéro d'image la dessine retournée à l'exécution,
+ * sans la ranger deux fois dans la cartouche (plus besoin de miroir.txt).
  *==========================================================================*/
 #ifndef COMBAT_H
 #define COMBAT_H
@@ -17,6 +19,7 @@
 #define OVS_LARGEUR 192          /* points (mode 0) */
 #define OVS_HAUTEUR 272          /* lignes */
 #define OVS_OCTETS  96           /* octets par ligne : colonnes des grands sprites */
+#define GS_MIROIR   0x80         /* (0.14.3) + numéro d'image : image retournée (tournée vers la gauche) */
 
 void ovs_init(void) GXAPI;       /* passe l'écran en overscan (mettre la palette au noir avant) */
 void ovs_show(uint8_t image) GXAPI;  /* OVS_NOM -> écran ; devient le décor des grands sprites */
