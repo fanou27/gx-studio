@@ -7,7 +7,8 @@
  * Z80 sur le décor overscan, avec effacement depuis la cartouche
  * (grands_sprites.asm). Deux emplacements (0 et 1) ; le 1 passe devant.
  * Données générées (build/gen.h) : OVS_NOM (image overscan), GS_NOM (table
- * des images), GSF_NOM_IMAGE (numéro d'une image), GS_NOM_N.
+ * des images), GSF_NOM_IMAGE (numéro d'une image), GS_NOM_N. Avec miroir.txt
+ * dans le dossier des images (0.14.1), l'image i retournée est i + GS_NOM_N.
  *==========================================================================*/
 #ifndef COMBAT_H
 #define COMBAT_H
@@ -27,5 +28,6 @@ void gs_init(void) GXAPI;        /* emplacements vides */
  * gs_render. Le jeu garde l'image entière dans l'écran. */
 void gs_set(uint8_t slot, const void *table, uint8_t frame, uint8_t x, uint16_t y) GXAPI;
 void gs_hide(uint8_t slot) GXAPI;
-void gs_render(void) GXAPI;      /* efface les anciennes images, dessine les nouvelles */
+uint8_t gs_render(void) GXAPI;   /* efface les anciennes images, dessine les nouvelles ; 0 si rien n'a
+                                    changé (0.14.1 : un emplacement inchangé n'est pas redessiné) */
 #endif

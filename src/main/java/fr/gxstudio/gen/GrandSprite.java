@@ -19,6 +19,8 @@ import java.io.ByteArrayOutputStream;
  * Format d'une image, compressé « en traits » (suites d'octets non vides) :
  *   db dy            ligne de la première ligne non vide, par rapport à l'ancrage (signé, <= 0)
  *   db nl            nombre de lignes
+ *   dw ...           (0.14.1) nl mots : adresse de chaque ligne, par rapport au
+ *                    début de l'image (accès direct à une ligne)
  *   puis pour chaque ligne :
  *     db l           largeur de la ligne en octets (0 : ligne vide, rien ne suit) ; c'est
  *                    aussi ce qu'il faudra effacer à l'image suivante
@@ -41,6 +43,22 @@ public final class GrandSprite {
         public final byte[] data;
         public final int largeurMax, hauteur;
         Image(byte[] d, int l, int h) { data = d; largeurMax = l; hauteur = h; }
+    }
+
+    /** Image retournée gauche-droite (même modèle de couleurs, encres gardées). */
+    public static BufferedImage miroir(BufferedImage im) {
+        int w = im.getWidth(), h = im.getHeight();
+        BufferedImage r = new BufferedImage(im.getColorModel(), im.getColorModel().createCompatibleWritableRaster(w, h),
+                im.isAlphaPremultiplied(), null);
+        var src = im.getRaster();
+        var dst = r.getRaster();
+        Object px = null;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                px = src.getDataElements(x, y, px);
+                dst.setDataElements(w - 1 - x, y, px);
+            }
+        return r;
     }
 
     private static int masque(int g, int d) {
@@ -68,8 +86,10 @@ public final class GrandSprite {
         if (dy < -128 || y1 - y0 + 1 > 255) throw new IllegalArgumentException("image trop haute (255 lignes au plus, 128 au-dessus de l'ancrage)");
         o.write(dy & 0xFF);
         o.write(y1 - y0 + 1);
-        int lmax = 0;
+        int lmax = 0, nl = y1 - y0 + 1;
+        int[] pos = new int[nl];
         for (int y = y0; y <= y1; y++) {
+            pos[y - y0] = o.size();
             int[] g = new int[nb], d = new int[nb];
             int xmin = -1, xmax = -1;
             for (int b = 0; b < nb; b++) {
@@ -110,7 +130,17 @@ public final class GrandSprite {
             }
             o.write(255);
         }
-        return new Image(o.toByteArray(), lmax, y1 - y0 + 1);
+        // 0.14.1 : table des lignes (adresse de chaque ligne par rapport au debut de l'image)
+        byte[] b = o.toByteArray();
+        ByteArrayOutputStream r = new ByteArrayOutputStream();
+        r.write(b, 0, 2);
+        for (int k = 0; k < nl; k++) {
+            int a = pos[k] + 2 * nl;
+            r.write(a & 0xFF);
+            r.write(a >> 8);
+        }
+        r.write(b, 2, b.length - 2);
+        return new Image(r.toByteArray(), lmax, nl);
     }
 
     private static boolean vide(int[] ligne) {

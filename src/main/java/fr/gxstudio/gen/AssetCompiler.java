@@ -571,23 +571,32 @@ public class AssetCompiler {
             }
             List<Path> fr;
             try (var s = Files.list(dir)) { fr = s.filter(x -> x.toString().toLowerCase(Locale.ROOT).endsWith(".png")).sorted().toList(); }
+            // 0.14.1 : miroir.txt dans le dossier -> les images retournees suivent (numero + GS_NOM_N)
+            boolean miroir = Files.exists(dir.resolve("miroir.txt"));
+            int nBase = fr.size();
             ByteArrayOutputStream cur = new ByteArrayOutputStream();
             int curPage = page, total = 0, lmax = 0, hmax = 0, tmax = 0;
             StringBuilder tab = new StringBuilder();
             StringBuilder ids = new StringBuilder();
             List<byte[]> pagesData = new ArrayList<>();
-            for (int i = 0; i < fr.size(); i++) {
-                Path f = fr.get(i);
+            for (int i = 0; i < (miroir ? 2 * nBase : nBase); i++) {
+                Path f = fr.get(i % nBase);
+                boolean retourne = i >= nBase;
                 GrandSprite.Image g;
-                try { g = GrandSprite.coder(ImageIO.read(f.toFile()), screen, p.target, ax, ay); }
+                try {
+                    BufferedImage im = ImageIO.read(f.toFile());
+                    if (retourne) im = GrandSprite.miroir(im);
+                    g = GrandSprite.coder(im, screen, p.target, retourne && ax >= 0 ? im.getWidth() - ax : ax, ay);
+                }
                 catch (Exception e) { messages.add(dir.getFileName() + "/" + f.getFileName() + " : " + e.getMessage()); continue; }
                 if (cur.size() + g.data.length > 16384) { pagesData.add(cur.toByteArray()); cur = new ByteArrayOutputStream(); curPage++; }
-                tab.append(String.format(" db %d : dw #%04X,%d          ; %s%n", curPage, 0xC000 + cur.size(), g.data.length, f.getFileName()));
+                tab.append(String.format(" db %d : dw #%04X,%d          ; %s%s%n", curPage, 0xC000 + cur.size(), g.data.length, f.getFileName(), retourne ? " (retournee)" : ""));
                 cur.writeBytes(g.data);
                 total += g.data.length;
                 tmax = Math.max(tmax, g.data.length);
                 lmax = Math.max(lmax, g.largeurMax);
                 hmax = Math.max(hmax, g.hauteur);
+                if (retourne) continue;
                 String nom = Project.baseName(f).replaceFirst("^\\d+[_-]", "");
                 ids.append(String.format("GSF_%s_%s equ %d%n", id, id(nom), i));
             }
@@ -597,10 +606,11 @@ public class AssetCompiler {
                 Files.write(b.resolve(fn), pagesData.get(k));
                 pg.append(String.format("        bank COMBAT_PAGE+%d%n        org #C000%n        incbin \"%s\"%n", page + k, fn));
             }
-            a(String.format("GS_%s:                     ; grand sprite : %d images, %d octets, %d pages ; page relative, adresse, taille",
-                    id, fr.size(), total, pagesData.size()));
+            a(String.format("GS_%s:                     ; grand sprite : %d images%s, %d octets, %d pages ; page relative, adresse, taille",
+                    id, nBase, miroir ? " (+ " + nBase + " retournees)" : "", total, pagesData.size()));
             asm.append(tab);
-            a(String.format("GS_%s_N equ %d", id, fr.size()));
+            a(String.format("GS_%s_N equ %d                ; images ; retournee de l'image i : i + GS_%s_N (si miroir.txt)", id, nBase, id));
+            a(String.format("GS_%s_HMAX equ %d             ; plus grande hauteur (lignes)", id, hmax));
             a(String.format("GS_%s_LMAX equ %d             ; largeur maximale d'une ligne (octets)", id, lmax));
             a(String.format("GS_%s_MAX equ %d              ; plus grande image (octets) : GS_BUF doit etre au moins egal", id, tmax));
             asm.append(ids);

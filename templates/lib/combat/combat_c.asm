@@ -43,7 +43,13 @@ _gs_hide:
         call gs_hide
         GX_LEAVE
 
-_gs_render:
+_gs_render:                             ; -> 1 si quelque chose a ete redessine (0.14.1)
         GX_ENTER
+        ld a,(gs_chg0)
+        ld hl,gs_chg1
+        or (hl)
+        push af
         call gs_render
+        pop af
+        ld l,a
         GX_LEAVE

@@ -1,4 +1,4 @@
-GX Studio 0.14.0 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
+GX Studio 0.14.1 - atelier de creation de jeux Amstrad CPC / CPC+ / GX4000
 (c) 2026 ALONSO Stephane [Fanou]
 ==================================================================
 
@@ -29,6 +29,12 @@ En bref
   Les chemins de rasm et SDCC sont trouves tout seuls (outils/, pack/rasm,
   PATH) ; sinon : Outils > Reglages. Caprice32 n'est plus necessaire
   (construire-outils -c le construit si on veut comparer).
+
+Nouveau en 0.14.1 : grands sprites retournes, dessin plus econome, C rapide
+  Detail : CHANGEMENTS-0.14.1.txt. miroir.txt dans le dossier d'un grand sprite :
+  les images retournees (personnage tourne vers la gauche) sont faites par le
+  studio. Un grand sprite qui n'a pas change n'est plus redessine. projet.gxs :
+  c_vitesse=1 compile le C pour la vitesse (jeux d'action).
 
 Nouveau en 0.14.0 : ecran overscan et grands sprites (jeux de combat)
   Detail : CHANGEMENTS-0.14.0.txt ; fiche doc/Overscan_grands_sprites_GXStudio.pdf.

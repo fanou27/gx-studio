@@ -27,6 +27,9 @@ public class Project {
     public String beforeBuild = "";
     /** definitions -D passees a rasm (mise au point), ex. "GOD_MODE=1". */
     public String defines = "";
+    /** C optimise pour la vitesse (0.14.1) : « c_vitesse=1 » dans projet.gxs -> sdcc --opt-code-speed
+     *  au lieu de --opt-code-size (code plus gros mais plus rapide : jeux d'action en C). */
+    public boolean cVitesse = false;
     /**
      * Moteur du projet (0.11.0) : "" = bibliotheque de GX Studio (rasm, SDCC traduit pour rasm) ;
      * "cpctelera" = projet CPCteleraNext (Makefile de CPCtelera : SDCC 4.6, sdasz80, cartouche
@@ -47,6 +50,7 @@ public class Project {
         p.screenMode = Integer.parseInt(pr.getProperty("mode", p.target.plus ? "1" : "0"));
         p.mainFile = pr.getProperty("main", p.mainFile);
         p.defines = pr.getProperty("defines", "");
+        p.cVitesse = pr.getProperty("c_vitesse", "0").trim().equals("1");
         p.engine = pr.getProperty("engine", "").trim();
         p.beforeBuild = pr.getProperty("avant_compilation", "").trim();
         p.fixRam();
@@ -61,6 +65,7 @@ public class Project {
                 + "mode=" + screenMode + "\n"
                 + "main=" + esc(mainFile) + "\n"
                 + "defines=" + esc(defines) + "\n"
+                + (cVitesse ? "c_vitesse=1\n" : "")
                 + (engine.isEmpty() ? "" : "engine=" + esc(engine) + "\n")
                 + (beforeBuild.isEmpty() ? "" : "avant_compilation=" + esc(beforeBuild) + "\n");
         Files.writeString(dir.resolve(FILE), t, StandardCharsets.UTF_8);

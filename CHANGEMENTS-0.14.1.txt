@@ -1,0 +1,50 @@
+GX Studio 0.14.1 - grands sprites retournes, dessin plus econome, C rapide
+=======================================================================
+(c) 2026 ALONSO Stephane [Fanou]
+
+Pourquoi : l'etape 2 de Kumite Tournament met deux combattants face a face.
+Celui de droite regarde a gauche : il faut les images retournees. Et a deux,
+le dessin des grands sprites prenait trop de temps.
+
+NOUVEAU : images retournees (gen/AssetCompiler.java, gen/GrandSprite.java)
+  - Un fichier miroir.txt dans assets/grands_sprites/NOM/ : le studio ajoute
+    les images retournees gauche-droite apres les autres. L'image i retournee
+    est l'image i + GS_NOM_N. Rien a dessiner deux fois ; les numeros GSF_...
+    restent ceux des images d'origine.
+  - Le retournement se fait autour de l'ancrage (ancre.txt compris) : un
+    combattant retourne garde ses pieds au meme endroit.
+
+NOUVEAU : dessin plus econome (lib/combat/grands_sprites.asm)
+  - Un emplacement dont l'image, la colonne et la ligne n'ont pas change
+    n'est pas redessine. Il ne l'est que sur les lignes ou l'autre
+    emplacement (qui a change) le chevauche, pour que l'ordre (le 1 devant le
+    0) reste juste.
+  - gs_render renvoie 1 si quelque chose a ete redessine, 0 sinon (le jeu
+    peut compter les images vraiment redessinees).
+  - Chaque image commence par la table de ses lignes (2 octets par ligne,
+    faite par le studio) : on va droit a la ligne voulue. Format detaille
+    dans GrandSprite.java. Il faut recompiler les projets (le studio refait
+    les images a chaque compilation).
+  - Copie d'une image de la cartouche en RAM par LDI deroules (16 cycles par
+    octet au lieu de 21).
+  - Constante GS_NOM_HMAX (plus grande hauteur) dans gen.asm.
+
+NOUVEAU : C compile pour la vitesse (model/Project.java, build/CCompiler.java)
+  - « c_vitesse=1 » dans projet.gxs : SDCC recoit --opt-code-speed au lieu
+    de --opt-code-size. Code un peu plus gros, plus rapide (jeu d'action en C).
+    Par defaut rien ne change.
+
+TESTS
+  - Kumite Tournament etape 2 (Kenji contre Mei Lin, 32 images chacun et leurs
+    32 images retournees, ROUND / FIGHT / K.O. / VICTOIRE) : manches jouees
+    au banc d'essai contre l'ordinateur ; coups, protections, chutes, manches.
+  - Cadence au banc d'essai, deux combattants qui bougent : 8 a 10 images
+    redessinees par seconde ; un combattant seul : 18 a 20.
+  - Jeu lance dans l'emulateur du studio avec le debogueur : aucun arret.
+  - Meurtre au Louvre compile par la 0.14.1 : cartouche identique a l'octet.
+
+LIMITES
+  - Deux combattants qui bougent : 8 a 10 images par seconde, encore sous
+    les 12,5 vises. Prochaine piste : la boucle de dessin en RAM (code qui se
+    modifie, variables dans les registres) et le dessin direct depuis la
+    cartouche sans copie en RAM.
